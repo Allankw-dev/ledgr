@@ -6,6 +6,9 @@ on:
   pull_request:
     paths: ["backend/**", ".github/workflows/backend-tests.yml"]
 
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
