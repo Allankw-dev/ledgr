@@ -38,7 +38,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.5.4",
     "jsdom": "^31.0.1",
-    "oxlint": "^1.75.0",
+    "oxlint": "^1.95.0",
     "postcss": "^8.5.26",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
