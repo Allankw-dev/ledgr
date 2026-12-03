@@ -31,7 +31,7 @@ scikit-learn==1.8.0
 # Scale & reliability
 redis==5.0.8
 sentry-sdk[fastapi]==2.14.0
-gunicorn==23.0.0; sys_platform != "win32"
+gunicorn==27.0.1; sys_platform != "win32"
 
 # Security-driven pins (transitive deps with known advisories in older versions)
 starlette==1.6.0
