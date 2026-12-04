@@ -18,6 +18,8 @@
 
 [Watch the public sign-in screen walkthrough (MP4)](docs/media/ledgr-walkthrough.mp4)
 
+**Live site:** <https://ledgr-azure.vercel.app>. Public sign-up creates the first school and then closes (see [More than one school](#5-more-than-one-school-optional)), so the screenshots and walkthrough above are the way to see the app without an account.
+
 ---
 
 ## Contents
