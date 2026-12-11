@@ -231,12 +231,19 @@ def _authenticate(db: Session, identifier: str, password: str) -> User | None:
             else []
         )
 
-    if not candidates:
+    # Read what the check needs, then end the transaction so the database connection goes back to the pool
+    # BEFORE bcrypt runs. bcrypt is deliberately slow (about 0.4 s of CPU, seconds on a busy server); holding a
+    # connection through it let a burst of sign-ins take every connection, and then every other request failed
+    # with 503 (loadtest/README.md). The User objects reload on their next use.
+    checks = [(u, u.password_hash, u.is_active) for u in candidates]
+    db.rollback()
+
+    if not checks:
         _burn_password_check(password)
         return None
     # verify_password runs for EVERY candidate, active or not, so a deactivated account takes as long to
     # refuse as any other and can't be told apart by timing.
-    matches = [u for u in candidates if verify_password(password, u.password_hash) and u.is_active]
+    matches = [u for u, password_hash, is_active in checks if verify_password(password, password_hash) and is_active]
     if len(matches) != 1:
         return None
     user = matches[0]

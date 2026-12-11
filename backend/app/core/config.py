@@ -170,6 +170,8 @@ class Settings(BaseSettings):
     # being re-read from the DB. This is the longest a deactivation or a
     # password reset can take to cut off an already-issued token.
     user_state_cache_seconds: int = 30
+    # bcrypt checks allowed at once per worker process (core/security.py). 1 suits Render's 0.5-1 CPU plans.
+    password_hash_concurrency: int = 1
 
     # The platform operator (SUPER_ADMIN) can switch schools off and change where a school's M-Pesa money goes,
     # so the platform routes refuse an operator whose two-factor sign-in is not switched on. Leave this ON.
