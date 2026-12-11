@@ -35,7 +35,10 @@ export async function getAgingReport(bucket?: AgingBucketKey | null): Promise<Ag
   return data;
 }
 
-export async function downloadAgingCsv(bucket?: AgingBucketKey | null): Promise<Blob> {
-  const { data } = await apiClient.get('/api/reports/aging/export', { params: bucket ? { bucket } : {}, responseType: 'blob' });
+export async function downloadAgingExport(format: 'xlsx' | 'csv', bucket?: AgingBucketKey | null): Promise<Blob> {
+  const { data } = await apiClient.get('/api/reports/aging/export', {
+    params: bucket ? { bucket, format } : { format },
+    responseType: 'blob',
+  });
   return data as Blob;
 }

@@ -6,14 +6,14 @@ import type { AgingReport } from '../api/aging';
 import type { CreatedSchool, PlatformSchool } from '../api/subscription';
 
 vi.mock('../components/AppShell', () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
-vi.mock('../api/aging', () => ({ getAgingReport: vi.fn(), downloadAgingCsv: vi.fn() }));
+vi.mock('../api/aging', () => ({ getAgingReport: vi.fn(), downloadAgingExport: vi.fn() }));
 vi.mock('../api/subscription', () => ({ listPlatformSchools: vi.fn(), updateSchoolSubscription: vi.fn(), getMySubscription: vi.fn(), createSchool: vi.fn(), getPaymentsHealth: vi.fn() }));
 vi.mock('../api/platformMpesa', () => ({ getSchoolMpesa: vi.fn(), saveSchoolMpesa: vi.fn(), testSchoolMpesa: vi.fn(), registerSchoolMpesaUrls: vi.fn(), setSchoolMpesaMode: vi.fn(), removeSchoolMpesa: vi.fn() }));
 vi.mock('../store/authStore', () => ({
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ logout: vi.fn(), user: { full_name: 'Allan', email: 'a@x.test' } }),
 }));
 
-import { downloadAgingCsv, getAgingReport } from '../api/aging';
+import { downloadAgingExport, getAgingReport } from '../api/aging';
 import { createSchool, getPaymentsHealth, listPlatformSchools, updateSchoolSubscription } from '../api/subscription';
 import { getSchoolMpesa } from '../api/platformMpesa';
 import { AgingPage } from '../pages/AgingPage';
@@ -39,7 +39,7 @@ const report = (over: Partial<AgingReport> = {}): AgingReport => ({
 describe('AgingPage', () => {
   beforeEach(() => {
     vi.mocked(getAgingReport).mockReset();
-    vi.mocked(downloadAgingCsv).mockReset();
+    vi.mocked(downloadAgingExport).mockReset();
   });
 
   it('shows the five groups, the worst invoice first, and the total owed', async () => {
@@ -71,13 +71,32 @@ describe('AgingPage', () => {
     vi.mocked(getAgingReport).mockResolvedValue(report({ total_count: 0, total_outstanding: '0', rows: [], buckets: report().buckets.map((b) => ({ ...b, count: 0, amount: '0' })) }));
     render(<MemoryRouter><AgingPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Nothing is owed. Every invoice is paid.')).toBeTruthy());
-    expect((screen.getByText('Export CSV').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Export Excel').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('CSV (for other software)').closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('exports Excel as the main file and CSV as plain data, each for the group shown', async () => {
+    vi.mocked(getAgingReport).mockResolvedValue(report());
+    vi.mocked(downloadAgingExport).mockResolvedValue(new Blob(['x']));
+    const createObjectURL = vi.fn(() => 'blob:x');
+    Object.assign(window.URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    render(<MemoryRouter><AgingPage /></MemoryRouter>);
+    await waitFor(() => screen.getByText('Danny Otieno'));
+    fireEvent.click(screen.getByRole('button', { name: /Over 90 days late/ }));
+    await waitFor(() => expect(getAgingReport).toHaveBeenLastCalledWith('90+'));
+
+    fireEvent.click(screen.getByText('Export Excel'));
+    await waitFor(() => expect(downloadAgingExport).toHaveBeenLastCalledWith('xlsx', '90+'));
+    await waitFor(() => expect((screen.getByText('Export Excel').closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText('CSV (for other software)'));
+    await waitFor(() => expect(downloadAgingExport).toHaveBeenLastCalledWith('csv', '90+'));
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
   });
 
   it('tells the person when the list was cut short, and fails clearly', async () => {
     vi.mocked(getAgingReport).mockResolvedValue(report({ truncated: true }));
     const { unmount } = render(<MemoryRouter><AgingPage /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText(/Export the CSV for the full list/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Export to Excel for the full list/)).toBeTruthy());
     unmount();
     vi.mocked(getAgingReport).mockRejectedValue(new Error('boom'));
     render(<MemoryRouter><AgingPage /></MemoryRouter>);

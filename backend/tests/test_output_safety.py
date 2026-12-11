@@ -109,16 +109,18 @@ def _rows():
 def test_excel_cells_from_user_text_are_stored_as_text_never_as_formulas():
     data = export_service.generate_bursar_report_xlsx(EVIL, "Term 1", "KES", _rows())
     ws = load_workbook(io.BytesIO(data)).active
+    r = export_service.HEADER_ROW + 1  # the first student row, below the title block and summary box
     assert ws["A1"].data_type == "s" and ws["A1"].value.startswith("=")  # the title block (school name)
-    assert ws["B4"].data_type == "s" and ws["B4"].value == EVIL  # the name, shown exactly as typed
-    assert ws["A4"].data_type == "s" and ws["C4"].data_type == "s" and ws["G4"].data_type == "s"
+    assert ws[f"B{r}"].data_type == "s" and ws[f"B{r}"].value == EVIL  # the name, shown exactly as typed
+    assert ws[f"A{r}"].data_type == "s" and ws[f"C{r}"].data_type == "s" and ws[f"G{r}"].data_type == "s"
 
 
 def test_the_intentional_balance_and_totals_formulas_still_work():
     data = export_service.generate_bursar_report_xlsx("School", "Term 1", "KES", _rows())
     ws = load_workbook(io.BytesIO(data)).active
-    assert ws["F4"].data_type == "f" and ws["F4"].value == "=D4-E4"
-    assert ws["D7"].data_type == "f" and ws["D7"].value.startswith("=SUM(")
+    r = export_service.HEADER_ROW + 1
+    assert ws[f"F{r}"].data_type == "f" and ws[f"F{r}"].value == f"=D{r}-E{r}"
+    assert ws[f"D{r + 2}"].data_type == "f" and ws[f"D{r + 2}"].value.startswith("=SUBTOTAL(109,")
 
 
 def test_csv_cells_from_user_text_cannot_start_a_formula():
