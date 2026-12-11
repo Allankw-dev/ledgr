@@ -96,8 +96,10 @@ settings, so a real `DATABASE_URL` there is not touched.
   signed-in role. If you add a route and this fails, that is the point: decide on
   purpose, then add it to the list.
 - The tenant-isolation tests run as the table owner (Row-Level Security off) to prove
-  the app-level checks alone. The RLS layer itself isn't covered by the suite; see
-  [Checking Row-Level Security by hand](../README.md#checking-row-level-security-by-hand).
+  the app-level checks alone. `tests/test_rls_enforced.py` covers the RLS layer: a
+  database built by the migrations plus `sql/enable_rls.sql`, queried as `ledgr_app`
+  (`pytest -m rls`; CI job `rls-isolation`). A new table fails it until
+  `sql/enable_rls.sql` gives it a policy or locks it on purpose.
 - A test that calls a rate-limited route function directly needs a real request:
   use `fake_request()` from `tests/conftest.py`.
 - Tests that go through phone matching call `install_phone_key_function(db)`, because

@@ -368,13 +368,13 @@ pytest
 
 Never point this at Supabase or any real database.
 
-The tenant-isolation tests deliberately run as the table **owner**, with Row-Level Security off, to prove the application-level school checks hold on their own. The database wall is not covered by the suite, so check it by hand whenever `sql/enable_rls.sql` changes (see below).
+The tenant-isolation tests deliberately run as the table **owner**, with Row-Level Security off, to prove the application-level school checks hold on their own. The database wall is covered separately by `tests/test_rls_enforced.py`: it builds its own database next to `TEST_DATABASE_URL` (same server, name + `_rls`) with `alembic upgrade head`, applies `sql/enable_rls.sql`, and runs every query as `ledgr_app`. It checks that every table has RLS on and a policy (or is locked on purpose), that one school cannot read, insert, change or delete another's rows, that nothing is visible with no school set, that `audit_logs` is append-only and that the role cannot change the schema. It needs a login that can create databases and switch to `ledgr_app` (a superuser on a local or CI server). CI runs it as its own job, `rls-isolation`; locally, `pytest -m rls` runs only these and `pytest -m "not rls"` skips them.
 
 `tests/test_route_security.py` is a tripwire for accidental exposure: it pins every public route and every route open to any signed-in role, checks the sensitive routes are rate-limited, and covers CORS, request-size and configuration safeguards.
 
 #### Checking Row-Level Security by hand
 
-On a **scratch** database that has been through `alembic upgrade head`, run `sql/enable_rls.sql` as the owner (with a throwaway password on the `CREATE ROLE` line), put two schools with a student each in it, then connect as `ledgr_app` and confirm:
+`tests/test_rls_enforced.py` does all of this automatically; the steps below are for looking at a database yourself. On a **scratch** database that has been through `alembic upgrade head`, run `sql/enable_rls.sql` as the owner (with a throwaway password on the `CREATE ROLE` line), put two schools with a student each in it, then connect as `ledgr_app` and confirm:
 
 ```sql
 SELECT count(*) FROM students;                       -- 0: no school set, so nothing is visible

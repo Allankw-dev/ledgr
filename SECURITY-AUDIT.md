@@ -71,9 +71,9 @@ signed-in role. Adding a new route of either kind fails the test until someone r
   school fails to decrypt. They are write-only: no endpoint returns them, and tests search every response, log line and
   audit entry for them.
 - **Access:** `school_mpesa_accounts` is owner-only. Row-Level Security is on with no policy and every privilege is
-  revoked from `ledgr_app`, `anon` and `authenticated`. Verified by hand against a database built from the migrations,
-  after `sql/enable_rls.sql` ran: the restricted role gets "permission denied" for select, insert, update and delete, even
-  for its own school's row. Only the platform operator (`SUPER_ADMIN`) can enter or change them.
+  revoked from `ledgr_app`, `anon` and `authenticated`. Checked in CI (`tests/test_rls_enforced.py`, job `rls-isolation`)
+  against a database built from the migrations, after `sql/enable_rls.sql` ran: the restricted role gets "permission
+  denied" even for its own school's row. Only the platform operator (`SUPER_ADMIN`) can enter or change them.
 - **Isolation:** each school's webhook address carries an HMAC token for that school; a school's token cannot confirm
   another school's payment, and a paybill payment is matched only against the schools that own the paybill.
 - **Safe default:** a new school's M-Pesa mode is OFF. The migration sets only the oldest existing school to the
