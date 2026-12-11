@@ -19,7 +19,6 @@
   --color-bg-raised: #0E1120;
   --color-neu-recess: #090B15; /* dedicated recessed-input color for the auth card — deliberately darker than --color-bg-raised for a legible carved-in look, unused elsewhere so tuning it here can't ripple into the rest of the app */
   --color-panel: #141828;
-  --color-panel-line: #242A42;
 
   --color-text: #F3F4FA;
   --color-text-dim: #8891B0;
@@ -145,18 +144,6 @@
 }
 
 @layer components {
-  /* Faint structural ruling on data-bearing surfaces — same idea as before,
-     re-tuned for the dark panels instead of paper. */
-  .ledger-lines {
-    background-image: repeating-linear-gradient(
-      to bottom,
-      transparent,
-      transparent 35px,
-      var(--color-panel-line) 35px,
-      var(--color-panel-line) 36px
-    );
-  }
-
   /* ================= LIVE BACKGROUND =================
      Three big soft lights drifting on slow loops, a light band sweeping
      across now and then, and a few motes floating up like embers. Every

@@ -117,10 +117,10 @@ export function ParentReceiptsPage() {
               </li>
             ))}
           </ul>
-          <div className="ledger-lines overflow-x-auto hidden md:block">
+          <div className="overflow-x-auto hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-ink-600">
+              <tr className="text-left text-ink-600 whitespace-nowrap">
                 <th className="px-5 py-2 font-medium">Date</th>
                 <th className="px-5 py-2 font-medium">Child</th>
                 <th className="px-5 py-2 font-medium">Method</th>
@@ -131,7 +131,7 @@ export function ParentReceiptsPage() {
             <tbody>
               {rows.map((r) => (
                 <Fragment key={r.key}>
-                  <tr className="h-10 text-ink-900">
+                  <tr className="h-10 text-ink-900 transition-colors hover:bg-ink-100">
                     <td className="px-5">{r.paidAt ? new Date(r.paidAt).toLocaleDateString('en-KE') : '—'}</td>
                     <td className="px-5">{r.childName}</td>
                     <td className="px-5 text-ink-600">{r.method}</td>

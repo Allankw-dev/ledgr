@@ -16,6 +16,11 @@ import { deactivateStudent, updateStudentClass } from '../api/school';
 import type { GuardianResponse } from '../api/parent';
 import type { Student } from '../types';
 
+// Phone cards: full-width buttons at least 40 px tall, easy to hit with a thumb.
+const CARD_ACTION =
+  'flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-md border border-ink-200 bg-panel text-xs font-medium text-ink-900 hover:bg-ink-800';
+const TABLE_ACTION = 'text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1';
+
 export function StudentsPage() {
   const [classFilter, setClassFilter] = useState<string[]>([]);
   const { students, loading, error, refetch } = useStudents(classFilter);
@@ -132,7 +137,9 @@ export function StudentsPage() {
 
   useEffect(() => {
     if (!highlightId || loading) return;
-    const el = document.getElementById(`student-${highlightId}`);
+    // Phones show cards and wider screens the table; scroll to whichever one is on screen.
+    const rows = document.querySelectorAll<HTMLElement>(`[data-student-row="${highlightId}"]`);
+    const el = Array.from(rows).find((r) => r.offsetParent !== null);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     const t = setTimeout(() => setHighlightId(null), 4000);
     return () => clearTimeout(t);
@@ -161,6 +168,33 @@ export function StudentsPage() {
       setRemoving(false);
     }
   }
+
+  // Shared by the phone cards and the table, so both behave the same.
+  const classSelect = (s: Student, size: string) => (
+    <select
+      aria-label={`Class for ${s.full_name}`}
+      value={s.class_id || ''}
+      onChange={(e) => handleClassChange(s, e.target.value)}
+      disabled={classUpdatingId === s.id}
+      className={`${size} rounded-md border border-ink-200 bg-panel text-ink-900 text-xs focus-visible:outline-2 focus-visible:outline-ink-600 disabled:opacity-50`}
+    >
+      <option value="">Unassigned</option>
+      {classes.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </select>
+  );
+  const statusPill = (s: Student) => (
+    <span
+      className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
+        s.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-ink-100 text-ink-400'
+      }`}
+    >
+      {s.is_active ? 'Active' : 'Inactive'}
+    </span>
+  );
 
   return (
     <AppShell>
@@ -275,98 +309,116 @@ export function StudentsPage() {
                     </button>
                   </div>
                   {!isCollapsed && (
-                    <div className="ledger-lines overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="text-left text-ink-600">
-                            <th className="px-5 py-2 font-medium">Admission no.</th>
-                            <th className="px-5 py-2 font-medium">Name</th>
-                            <th className="px-5 py-2 font-medium">Grade</th>
-                            <th className="px-5 py-2 font-medium">Status</th>
-                            <th className="px-5 py-2 font-medium"></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {cluster.items.map((s) => (
-                            <Fragment key={s.id}>
-                            <tr
-                              id={`student-${s.id}`}
-                              className={`h-9 text-ink-900 transition-colors ${highlightId === s.id ? 'bg-emerald-100' : ''}`}
-                            >
-                              <td className="px-5 figure text-ink-600">{s.admission_number}</td>
-                              <td className="px-5">
-                                {s.full_name}
-                                {highlightId === s.id && (
-                                  <span className="ml-2 text-xs font-medium text-emerald-700">Just added</span>
-                                )}
-                              </td>
-                              <td className="px-5">
-                                <select
-                                  aria-label={`Class for ${s.full_name}`}
-                                  value={s.class_id || ''}
-                                  onChange={(e) => handleClassChange(s, e.target.value)}
-                                  disabled={classUpdatingId === s.id}
-                                  className="px-2 py-1 rounded-md border border-ink-200 bg-panel text-ink-900 text-xs focus-visible:outline-2 focus-visible:outline-ink-600 disabled:opacity-50"
-                                >
-                                  <option value="">Unassigned</option>
-                                  {classes.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      {c.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="px-5">
-                                <span
-                                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
-                                    s.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-ink-100 text-ink-400'
-                                  }`}
-                                >
-                                  {s.is_active ? 'Active' : 'Inactive'}
-                                </span>
-                              </td>
-                              <td className="px-5 text-right">
-                                <div className="flex items-center justify-end gap-3">
-                                  <button
-                                    onClick={() => toggleDetails(s.id)}
-                                    aria-expanded={openDetails.has(s.id)}
-                                    className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
-                                  >
-                                    <ChevronRight className={`w-3.5 h-3.5 transition-transform duration-300 ${openDetails.has(s.id) ? 'rotate-90' : ''}`} /> Details
-                                  </button>
-                                  <button
-                                    onClick={() => setEditTarget(s)}
-                                    className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" /> Edit
-                                  </button>
-                                  <button
-                                    onClick={() => setGuardianTarget(s)}
-                                    className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
-                                  >
-                                    <UserCog className="w-3.5 h-3.5" /> Link parent
-                                  </button>
-                                  <button
-                                    onClick={() => setRemoveTarget(s)}
-                                    className="text-xs font-medium text-clay-700 hover:underline underline-offset-2 flex items-center gap-1"
-                                  >
-                                    <UserMinus className="w-3.5 h-3.5" /> Remove
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
+                    <>
+                      {/* Phones: one card per student, nothing to scroll sideways. */}
+                      <ul className="md:hidden flex flex-col gap-2 p-3">
+                        {cluster.items.map((s) => (
+                          <li
+                            key={s.id}
+                            data-student-row={s.id}
+                            className={`rounded-lg px-3.5 py-3 transition-colors ${highlightId === s.id ? 'bg-emerald-100' : 'bg-ink-100'}`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-ink-900 break-words">
+                                  {s.full_name}
+                                  {highlightId === s.id && <span className="ml-2 text-xs font-medium text-emerald-700">Just added</span>}
+                                </p>
+                                <p className="figure text-xs text-ink-600 mt-0.5">Adm. no. {s.admission_number}</p>
+                              </div>
+                              {statusPill(s)}
+                            </div>
+                            <label className="mt-3 flex items-center gap-3 text-xs text-ink-600">
+                              <span className="shrink-0">Grade</span>
+                              {classSelect(s, 'flex-1 min-w-0 px-2.5 py-2')}
+                            </label>
+                            <div className="mt-3 grid grid-cols-2 gap-2">
+                              <button
+                                onClick={() => toggleDetails(s.id)}
+                                aria-expanded={openDetails.has(s.id)}
+                                className={CARD_ACTION}
+                              >
+                                <ChevronRight className={`w-3.5 h-3.5 transition-transform duration-300 ${openDetails.has(s.id) ? 'rotate-90' : ''}`} /> Details
+                              </button>
+                              <button onClick={() => setEditTarget(s)} className={CARD_ACTION}>
+                                <Pencil className="w-3.5 h-3.5" /> Edit
+                              </button>
+                              <button onClick={() => setGuardianTarget(s)} className={CARD_ACTION}>
+                                <UserCog className="w-3.5 h-3.5" /> Link parent
+                              </button>
+                              <button onClick={() => setRemoveTarget(s)} className={`${CARD_ACTION} text-clay-700`}>
+                                <UserMinus className="w-3.5 h-3.5" /> Remove
+                              </button>
+                            </div>
                             {openDetails.has(s.id) && (
-                              <tr>
-                                <td colSpan={5} className="bg-ink-800 border-y border-ink-200 p-0">
-                                  <StudentDetailsPanel studentId={s.id} />
-                                </td>
-                              </tr>
+                              <div className="mt-3 -mx-3.5 -mb-3 rounded-b-lg bg-ink-800 overflow-hidden">
+                                <StudentDetailsPanel studentId={s.id} />
+                              </div>
                             )}
-                            </Fragment>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {/* Wider screens: the table. */}
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="text-left text-ink-600 whitespace-nowrap">
+                              <th className="px-5 py-2 font-medium">Admission no.</th>
+                              <th className="px-5 py-2 font-medium">Name</th>
+                              <th className="px-5 py-2 font-medium">Grade</th>
+                              <th className="px-5 py-2 font-medium">Status</th>
+                              <th className="px-5 py-2 font-medium"><span className="sr-only">Actions</span></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {cluster.items.map((s) => (
+                              <Fragment key={s.id}>
+                                <tr
+                                  data-student-row={s.id}
+                                  className={`text-ink-900 transition-colors hover:bg-ink-100 ${highlightId === s.id ? 'bg-emerald-100' : ''}`}
+                                >
+                                  <td className="px-5 py-2 figure text-ink-600 whitespace-nowrap">{s.admission_number}</td>
+                                  <td className="px-5 py-2">
+                                    {s.full_name}
+                                    {highlightId === s.id && <span className="ml-2 text-xs font-medium text-emerald-700">Just added</span>}
+                                  </td>
+                                  <td className="px-5 py-2">{classSelect(s, 'px-2 py-1')}</td>
+                                  <td className="px-5 py-2">{statusPill(s)}</td>
+                                  <td className="px-5 py-2 text-right">
+                                    <div className="flex items-center justify-end gap-3 whitespace-nowrap">
+                                      <button
+                                        onClick={() => toggleDetails(s.id)}
+                                        aria-expanded={openDetails.has(s.id)}
+                                        className={TABLE_ACTION}
+                                      >
+                                        <ChevronRight className={`w-3.5 h-3.5 transition-transform duration-300 ${openDetails.has(s.id) ? 'rotate-90' : ''}`} /> Details
+                                      </button>
+                                      <button onClick={() => setEditTarget(s)} className={TABLE_ACTION}>
+                                        <Pencil className="w-3.5 h-3.5" /> Edit
+                                      </button>
+                                      <button onClick={() => setGuardianTarget(s)} className={TABLE_ACTION}>
+                                        <UserCog className="w-3.5 h-3.5" /> Link parent
+                                      </button>
+                                      <button onClick={() => setRemoveTarget(s)} className={`${TABLE_ACTION} text-clay-700`}>
+                                        <UserMinus className="w-3.5 h-3.5" /> Remove
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                                {openDetails.has(s.id) && (
+                                  <tr>
+                                    <td colSpan={5} className="bg-ink-800 p-0">
+                                      <StudentDetailsPanel studentId={s.id} />
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
                 </section>
               );

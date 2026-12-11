@@ -104,6 +104,45 @@ export function InvoicesPage() {
     refetchInvoices();
   }
 
+  // One invoice's actions, shared by the phone cards and the table.
+  const invoiceActions = (inv: InvoiceListItem, canPay: boolean) => (
+    <>
+      <ViewPaymentsButton invoiceId={inv.id} />
+      <DownloadInvoicePdfLink invoiceId={inv.id} />
+      <DownloadStatementLink studentId={inv.student_id} />
+      <button
+        onClick={() => { setSelectedInvoice(inv); setModal('edit-due-date'); }}
+        className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
+        title="Edit due date"
+        aria-label="Edit due date"
+      >
+        <Pencil className="w-3.5 h-3.5" />
+      </button>
+      {Number(inv.amount_paid) === 0 && inv.status !== 'CANCELLED' && (
+        <button
+          onClick={() => handleVoidInvoice(inv)}
+          disabled={voidingId === inv.id}
+          className="text-xs font-medium text-clay-700 hover:underline underline-offset-2 flex items-center gap-1 disabled:opacity-50"
+          title="Void invoice"
+        >
+          <Ban className="w-3.5 h-3.5" /> {voidingId === inv.id ? 'Voiding…' : 'Void'}
+        </button>
+      )}
+      {canPay && (
+        <>
+          <SendReminderButton invoiceId={inv.id} />
+          <SuggestPaymentPlan invoiceId={inv.id} />
+          <button
+            onClick={() => openPaymentModal(inv)}
+            className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
+          >
+            <Wallet className="w-3.5 h-3.5" /> Record payment
+          </button>
+        </>
+      )}
+    </>
+  );
+
   return (
     <AppShell>
       <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8">
@@ -243,74 +282,72 @@ export function InvoicesPage() {
               <p className="text-xs text-ink-600 mt-1">Set up a term and fees above, then generate invoices.</p>
             </div>
           ) : (
-            <div className="ledger-lines overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-ink-600">
-                    <th className="px-5 py-2 font-medium">Student</th>
-                    <th className="px-5 py-2 font-medium">Due date</th>
-                    <th className="px-5 py-2 font-medium text-right">Total</th>
-                    <th className="px-5 py-2 font-medium text-right">Paid</th>
-                    <th className="px-5 py-2 font-medium">Status</th>
-                    <th className="px-5 py-2 font-medium">Risk</th>
-                    <th className="px-5 py-2 font-medium"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoices.map((inv) => {
-                    const canPay = inv.status !== 'PAID' && inv.status !== 'CANCELLED';
-                    return (
-                      <tr key={inv.id} className="h-9 text-ink-900">
-                        <td className="px-5">{inv.student_name}</td>
-                        <td className="px-5">{new Date(inv.due_date).toLocaleDateString('en-KE')}</td>
-                        <td className="px-5 figure text-right">{formatCurrency(Number(inv.total_amount))}</td>
-                        <td className="px-5 figure text-right">{formatCurrency(Number(inv.amount_paid))}</td>
-                        <td className="px-5">
-                          <StatusBadge status={inv.status} hasActivePaymentPlan={inv.has_active_payment_plan} />
-                        </td>
-                        <td className="px-5">{canPay && <RiskBadge invoiceId={inv.id} />}</td>
-                        <td className="px-5 text-right">
-                          <div className="flex items-center justify-end gap-3">
-                            <ViewPaymentsButton invoiceId={inv.id} />
-                            <DownloadInvoicePdfLink invoiceId={inv.id} />
-                            <DownloadStatementLink studentId={inv.student_id} />
-                            <button
-                              onClick={() => { setSelectedInvoice(inv); setModal('edit-due-date'); }}
-                              className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
-                              title="Edit due date"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            {Number(inv.amount_paid) === 0 && inv.status !== 'CANCELLED' && (
-                              <button
-                                onClick={() => handleVoidInvoice(inv)}
-                                disabled={voidingId === inv.id}
-                                className="text-xs font-medium text-clay-700 hover:underline underline-offset-2 flex items-center gap-1 disabled:opacity-50"
-                                title="Void invoice"
-                              >
-                                <Ban className="w-3.5 h-3.5" /> {voidingId === inv.id ? 'Voiding…' : 'Void'}
-                              </button>
-                            )}
-                            {canPay && (
-                              <>
-                                <SendReminderButton invoiceId={inv.id} />
-                                <SuggestPaymentPlan invoiceId={inv.id} />
-                                <button
-                                  onClick={() => openPaymentModal(inv)}
-                                  className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
-                                >
-                                  <Wallet className="w-3.5 h-3.5" /> Record payment
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              {/* Phones: one card per invoice, nothing to scroll sideways. */}
+              <ul className="md:hidden flex flex-col gap-2 p-3">
+                {invoices.map((inv) => {
+                  const canPay = inv.status !== 'PAID' && inv.status !== 'CANCELLED';
+                  return (
+                    <li key={inv.id} className="rounded-lg bg-ink-100 px-3.5 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-ink-900 break-words">{inv.student_name}</p>
+                          <p className="text-xs text-ink-600 mt-0.5">Due {new Date(inv.due_date).toLocaleDateString('en-KE')}</p>
+                        </div>
+                        <StatusBadge status={inv.status} hasActivePaymentPlan={inv.has_active_payment_plan} />
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <p className="figure text-sm text-ink-900">
+                          {formatCurrency(Number(inv.amount_paid))}
+                          <span className="text-ink-600"> of {formatCurrency(Number(inv.total_amount))} paid</span>
+                        </p>
+                        {canPay && <RiskBadge invoiceId={inv.id} />}
+                      </div>
+                      <div className="mt-3 pt-3 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-ink-200">
+                        {invoiceActions(inv, canPay)}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {/* Wider screens: the table. */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-ink-600 whitespace-nowrap">
+                      <th className="px-5 py-2 font-medium">Student</th>
+                      <th className="px-5 py-2 font-medium">Due date</th>
+                      <th className="px-5 py-2 font-medium text-right">Total</th>
+                      <th className="px-5 py-2 font-medium text-right">Paid</th>
+                      <th className="px-5 py-2 font-medium">Status</th>
+                      <th className="px-5 py-2 font-medium">Risk</th>
+                      <th className="px-5 py-2 font-medium"><span className="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoices.map((inv) => {
+                      const canPay = inv.status !== 'PAID' && inv.status !== 'CANCELLED';
+                      return (
+                        <tr key={inv.id} className="text-ink-900 transition-colors hover:bg-ink-100">
+                          <td className="px-5 py-2">{inv.student_name}</td>
+                          <td className="px-5 py-2 whitespace-nowrap">{new Date(inv.due_date).toLocaleDateString('en-KE')}</td>
+                          <td className="px-5 py-2 figure text-right whitespace-nowrap">{formatCurrency(Number(inv.total_amount))}</td>
+                          <td className="px-5 py-2 figure text-right whitespace-nowrap">{formatCurrency(Number(inv.amount_paid))}</td>
+                          <td className="px-5 py-2">
+                            <StatusBadge status={inv.status} hasActivePaymentPlan={inv.has_active_payment_plan} />
+                          </td>
+                          <td className="px-5 py-2">{canPay && <RiskBadge invoiceId={inv.id} />}</td>
+                          <td className="px-5 py-2 text-right">
+                            <div className="flex items-center justify-end gap-3 whitespace-nowrap">{invoiceActions(inv, canPay)}</div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
           {invoiceActionError && (
             <p role="alert" className="text-sm text-clay-700 bg-clay-100 rounded-md px-5 py-2">
