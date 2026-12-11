@@ -8,6 +8,7 @@ import csv
 import io
 from decimal import Decimal
 
+from openpyxl import Workbook
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
@@ -15,8 +16,9 @@ from app.models.invoice import Invoice
 from app.models.student import SchoolClass, Student, Term
 from app.schemas.aging import AgingBucket, AgingReport, AgingRow
 from app.services import document_style as ds
+from app.services import spreadsheet_style as ss
 from app.services.invoice_service import OPEN_INVOICE_STATUSES
-from app.services.text_safety import csv_safe
+from app.services.text_safety import csv_keep_digits, csv_safe
 
 BUCKETS: list[tuple[str, str]] = [
     ("current", "Not yet due"),
@@ -123,10 +125,58 @@ def aging_csv(report: AgingReport, currency: str | None = None, timezone_name: s
         total += r.balance
         due = ds.to_local(r.due_date, tz)
         w.writerow([
-            csv_safe(r.student_name), csv_safe(r.admission_number), csv_safe(r.class_name or ""), csv_safe(r.term_name or ""),
+            csv_safe(r.student_name), csv_keep_digits(r.admission_number), csv_safe(r.class_name or ""), csv_safe(r.term_name or ""),
             ds.invoice_number(r.invoice_id), due.date().isoformat() if due else "", max(r.days_overdue, 0),
             labels.get(r.bucket, r.bucket), f"{r.balance:.2f}",
         ])
     noun = "invoice" if len(report.rows) == 1 else "invoices"
     w.writerow(["TOTAL", "", "", "", f"{len(report.rows)} {noun}", "", "", "", f"{total:.2f}"])
     return out.getvalue()
+
+
+BAND_COLOURS = {"61 to 90 days late": ss.AMBER_700, "Over 90 days late": ss.CLAY_700}
+
+
+def aging_xlsx(report: AgingReport, school_name: str, currency: str, timezone_name: str | None = None, scope: str | None = None) -> bytes:
+    """The aging report laid out for Excel: the five bands as a summary, then every matching invoice, latest first."""
+    tz = ds.school_zone(timezone_name)
+    labels = dict(BUCKETS)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Aging report"
+
+    columns = [
+        ss.Column("Student", "text", min_width=18),
+        ss.Column("Admission No.", "text", min_width=12),
+        ss.Column("Class", "text", min_width=10),
+        ss.Column("Term", "text", min_width=10),
+        ss.Column("Invoice No.", "text", min_width=13),
+        ss.Column("Due Date", "date", min_width=12),
+        ss.Column("Days Late", "int", min_width=10),
+        ss.Column("Overdue Band", "text", min_width=18),
+        ss.Column(f"Balance ({currency})", "money", min_width=13, total=True),
+    ]
+    rows = []
+    for r in report.rows:
+        due = ds.to_local(r.due_date, tz)
+        rows.append([
+            r.student_name, r.admission_number, r.class_name or "", r.term_name or "", ds.invoice_number(r.invoice_id),
+            due.date() if due else None, max(r.days_overdue, 0), labels.get(r.bucket, r.bucket), float(r.balance),
+        ])
+
+    noun = "invoice" if report.total_count == 1 else "invoices"
+    note = f"Generated {ds.now_label(tz)} · {report.total_count} unpaid {noun} · {scope or 'All classes'}"
+    ss.title_block(ws, school_name, "Aging report — unpaid invoices by how late they are", note, len(columns))
+    summary = [
+        (f"{b.label} · {b.count} {'invoice' if b.count == 1 else 'invoices'} ({currency})", float(b.amount), ss.MONEY)
+        for b in report.buckets
+    ]
+    summary.append((f"Total outstanding ({currency})", float(report.total_outstanding), ss.MONEY))
+    header_row = ss.summary_box(ws, 5, summary)
+    first, last, _ = ss.table(ws, header_row, columns, rows, totals_label="Total (rows shown)")
+    ss.colour_words(ws, "H", first, last, BAND_COLOURS)
+    ss.print_setup(ws, header_row, f"{school_name} · aging report")
+
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()

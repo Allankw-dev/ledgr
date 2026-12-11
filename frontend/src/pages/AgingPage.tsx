@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { FileSpreadsheet, FileText } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { Avatar } from '../components/dx/Avatar';
 import { DxCard } from '../components/dx/DxCard';
 import { formatCurrency, formatKpi, pluralize } from '../components/dx/format';
 import { ListSkeleton } from '../components/ui/Skeleton';
-import { downloadAgingCsv, getAgingReport, type AgingBucketKey, type AgingReport } from '../api/aging';
+import { downloadAgingExport, getAgingReport, type AgingBucketKey, type AgingReport } from '../api/aging';
+import { saveFile, XLSX_MIME } from '../lib/download';
 
 /** One colour per bucket, mild to severe, used on the card edge, the proportion bar and the "days late" pill. */
 const TONE: Record<AgingBucketKey, { bar: string; pill: string }> = {
@@ -20,7 +21,7 @@ export function AgingPage() {
   const [bucket, setBucket] = useState<AgingBucketKey | null>(null);
   const [report, setReport] = useState<AgingReport | null>(null);
   const [error, setError] = useState('');
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'xlsx' | 'csv' | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,22 +34,15 @@ export function AgingPage() {
     };
   }, [bucket]);
 
-  async function handleExport() {
-    setExporting(true);
+  async function handleExport(format: 'xlsx' | 'csv') {
+    setExporting(format);
     try {
-      const blob = await downloadAgingCsv(bucket);
-      const url = window.URL.createObjectURL(new Blob([blob], { type: 'text/csv' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `aging-report${bucket ? `-${bucket}` : ''}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      const blob = await downloadAgingExport(format, bucket);
+      saveFile(blob, `aging-report${bucket ? `-${bucket}` : ''}.${format}`, format === 'xlsx' ? XLSX_MIME : 'text/csv');
     } catch {
       setError("Couldn't prepare the export. Please try again.");
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   }
 
@@ -62,14 +56,25 @@ export function AgingPage() {
             <h1 className="font-display text-3xl text-ink-900">Aging report</h1>
             <p className="text-sm text-ink-600 mt-1">Unpaid invoices, grouped by how late they are. Tap a group to see just those.</p>
           </div>
-          <button
-            onClick={handleExport}
-            disabled={exporting || !report || report.total_count === 0}
-            className="inline-flex items-center gap-2 rounded-full bg-dx border border-white/[0.08] px-4 py-2 text-sm text-ink-900 hover:border-lime/40 disabled:opacity-40 transition-colors"
-          >
-            <Download className="w-4 h-4" strokeWidth={2} />
-            {exporting ? 'Preparing…' : 'Export CSV'}
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => handleExport('csv')}
+              disabled={exporting !== null || !report || report.total_count === 0}
+              title="Plain data for importing into other software. Use Excel to read or print the report."
+              className="inline-flex items-center gap-2 text-sm text-ink-600 hover:text-ink-900 hover:underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
+            >
+              <FileText className="w-4 h-4" strokeWidth={2} />
+              {exporting === 'csv' ? 'Preparing…' : 'CSV (for other software)'}
+            </button>
+            <button
+              onClick={() => handleExport('xlsx')}
+              disabled={exporting !== null || !report || report.total_count === 0}
+              className="inline-flex items-center gap-2 rounded-full bg-lime text-[#0B1203] font-semibold text-sm px-5 py-2 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-4 h-4" strokeWidth={2} />
+              {exporting === 'xlsx' ? 'Preparing…' : 'Export Excel'}
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -153,7 +158,7 @@ export function AgingPage() {
                 </ul>
               )}
               {report.truncated && (
-                <p className="px-5 sm:px-6 py-3 text-xs text-ink-400 border-t border-white/[0.06]">Showing the worst {report.rows.length}. Export the CSV for the full list.</p>
+                <p className="px-5 sm:px-6 py-3 text-xs text-ink-400 border-t border-white/[0.06]">Showing the worst {report.rows.length}. Export to Excel for the full list.</p>
               )}
             </DxCard>
           </>

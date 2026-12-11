@@ -168,11 +168,44 @@ def test_bursar_csv_names_the_currency_reads_statuses_in_words_and_dates_in_loca
     assert lines[-1][3:6] == ["1500.00", "900.00", "600.00"]
 
 
-def test_bursar_excel_keeps_its_formulas_and_adds_a_filterable_header():
+def test_bursar_excel_is_laid_out_to_read_filter_and_print():
     ws = load_workbook(io.BytesIO(export_service.generate_bursar_report_xlsx("Greenhill", "Term 1", "KES", _rows(), "Africa/Nairobi"))).active
-    assert ws["F4"].value == "=D4-E4" and ws["D7"].value == "=SUM(D4:D5)"
-    assert ws["G4"].value == "Overdue" and ws["H4"].is_date
-    assert ws.freeze_panes == "A4" and ws.auto_filter.ref == "A3:H5"
+    h = export_service.HEADER_ROW
+    a, b, total = h + 1, h + 2, h + 3
+    # Title block, then a whole-term summary built from formulas over the table.
+    assert ws["A1"].value == "Greenhill" and ws["A2"].value == "Fee report — Term 1"
+    summary = {ws.cell(row=r, column=1).value: ws.cell(row=r, column=3).value for r in range(5, 10)}
+    assert summary["Invoices"] == f"=COUNTA(A{a}:A{b})"
+    assert summary["Total billed (KES)"] == f"=SUM(D{a}:D{b})" and summary["Outstanding (KES)"] == f"=SUM(F{a}:F{b})"
+    assert summary["Collected so far"] == "=IF(C6=0,0,C7/C6)"
+    # The table: balance stays a formula, totals follow the filter, statuses and dates read as words and dates.
+    assert ws[f"F{a}"].value == f"=D{a}-E{a}" and ws[f"D{total}"].value == f"=SUBTOTAL(109,D{a}:D{b})"
+    assert ws[f"A{total}"].value == "Total (rows shown)"
+    assert ws[f"G{a}"].value == "Overdue" and ws[f"H{a}"].is_date
+    assert ws[f"A{a}"].number_format == "@" and ws[f"D{a}"].number_format == "#,##0.00"
+    assert ws.freeze_panes == f"A{a}" and ws.auto_filter.ref == f"A{h}:H{b}"
+    assert ws.conditional_formatting  # row shading and status colours, which survive sorting
+    # Printing: landscape, one page wide, the header row repeated, page numbers.
+    assert ws.page_setup.orientation == "landscape" and ws.page_setup.fitToWidth == 1
+    assert ws.print_title_rows == f"${h}:${h}" and "&P of &N" in ws.oddFooter.right.text
+
+
+def test_an_empty_term_still_makes_a_valid_sheet():
+    ws = load_workbook(io.BytesIO(export_service.generate_bursar_report_xlsx("Greenhill", "Term 1", "KES", []))).active
+    h = export_service.HEADER_ROW
+    assert ws["C5"].value == 0 and ws[f"A{h + 1}"].value == "Total (rows shown)" and ws[f"D{h + 1}"].value == 0
+
+
+def test_csv_keeps_admission_numbers_excel_would_damage():
+    from app.services.text_safety import csv_keep_digits
+
+    assert csv_keep_digits("0457") == '="0457"'  # Excel would show 457
+    assert csv_keep_digits("1234567890123456") == '="1234567890123456"'  # more than 15 digits
+    assert csv_keep_digits("457") == "457" and csv_keep_digits("GA/2024/0457") == "GA/2024/0457"
+    assert csv_keep_digits("=1+1") == "'=1+1"  # anything else is still defused as before
+    rows = [BursarReportRow("0457", "Amina", "5A", D("10"), D("0"), "ISSUED", None)]
+    out = export_service.generate_bursar_report_csv("Greenhill", "Term 1", "KES", rows).decode("utf-8-sig")
+    assert list(csv.reader(io.StringIO(out)))[4][0] == '="0457"'
 
 
 # ---- through the API, against a real database ---------------------------------------------------------------
@@ -283,3 +316,21 @@ def test_aging_csv_writes_bands_in_words_so_excel_cannot_turn_them_into_dates(db
     assert rows[1][7] == "1 to 30 days late" and rows[1][4] == ds.invoice_number(w.invoice.id)
     assert rows[-1][0] == "TOTAL" and rows[-1][-1] == "10000.00"
     assert re.search(r'filename="aging-report-\d{4}-\d{2}-\d{2}\.csv"', res.headers["content-disposition"])
+
+
+@needs_db
+def test_aging_excel_has_the_bands_as_a_summary_and_every_invoice_below(db, world, http):
+    w = world
+    w.invoice.due_date = datetime.now(UTC) - timedelta(days=100)
+    db.commit()
+    res = http.get("/api/reports/aging/export?format=xlsx&bucket=90%2B", headers=_auth(w))
+    assert res.status_code == 200 and res.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert re.search(r'filename="aging-report-\d{4}-\d{2}-\d{2}\.xlsx"', res.headers["content-disposition"])
+    ws = load_workbook(io.BytesIO(res.content)).active
+    assert "Over 90 days late" in ws["A3"].value  # the filter in force is named
+    cells = {str(c.value) for row in ws.iter_rows() for c in row if c.value is not None}
+    assert "Over 90 days late · 1 invoice (KES)" in cells and "Total outstanding (KES)" in cells
+    header = next(r for r in range(1, 20) if ws.cell(row=r, column=1).value == "Student")
+    assert ws.cell(row=header + 1, column=2).value == "1001" and ws.cell(row=header + 1, column=8).value == "Over 90 days late"
+    assert ws.cell(row=header + 1, column=9).value == 10000 and ws.cell(row=header + 1, column=7).value == 100
+    assert http.get("/api/reports/aging/export?format=pdf", headers=_auth(w)).status_code == 422

@@ -34,6 +34,19 @@ def csv_safe(value):
     return value
 
 
+_DIGITS = re.compile(r"^\d+$")
+
+
+def csv_keep_digits(value):
+    """An identifier made only of digits (an admission number) that Excel would damage when opening the CSV:
+    a leading zero ("0457" becomes 457) or more than 15 digits (the rest become zeros). Written as ="0457", which
+    Excel shows as the text 0457. Safe as a formula because the value is digits only; anything else goes through
+    csv_safe as usual."""
+    if isinstance(value, str) and _DIGITS.match(value) and (value.startswith("0") or len(value) > 15):
+        return f'="{value}"'
+    return csv_safe(value)
+
+
 def xlsx_text(cell):
     """Keep a typed string in an .xlsx cell as TEXT. openpyxl stores any string starting with "=" as a formula,
     so call this on cells that hold user text (never on the intentional =D5-E5 / =SUM() formulas)."""

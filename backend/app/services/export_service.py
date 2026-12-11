@@ -4,7 +4,12 @@ fee ledger for a term. The Excel version uses real formulas (=D{row}-E{row}
 for balance, =SUM(...) for the totals row) rather than pre-computed numbers,
 so a bursar can open it, tweak a figure, and trust the totals stay correct —
 the same reason invoices/payments never store amount_paid as a cached float
-computed elsewhere without a way to re-derive it.
+computed elsewhere without a way to re-derive it. Layout (summary box, colours,
+filters, printing) comes from spreadsheet_style.py.
+
+The CSV is for loading into other software. Opened in Excel it has no column
+widths or number formats (CSV cannot carry them); the one thing Excel would
+get wrong, an admission number like 0457 losing its zero, is guarded against.
 
 Only real bills are listed: cancelled invoices (nothing is owed on them) and
 drafts (not sent yet) are left out by the route, and the sheet says so, so
@@ -18,14 +23,11 @@ from datetime import datetime
 from decimal import Decimal
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font
 
 from app.services import document_style as ds
-from app.services.text_safety import csv_safe, xlsx_text
-
-INK_900 = "16213D"
-SURFACE_100 = "F4F2EC"
+from app.services import spreadsheet_style as ss
+from app.services.text_safety import csv_keep_digits, csv_safe
 
 SCOPE_NOTE = "Cancelled and draft invoices are not included."
 
@@ -56,6 +58,13 @@ class BursarReportRow:
         return ds.invoice_status_label(self.status, self.due_date, self.total_amount - self.amount_paid)
 
 
+# Where the table starts: three title lines, a blank row, five summary rows, a blank row.
+SUMMARY_ROW = 5
+HEADER_ROW = 11
+
+STATUS_COLOURS = {"Paid": ss.EMERALD_700, "Partially paid": ss.AMBER_700, "Overdue": ss.CLAY_700}
+
+
 def generate_bursar_report_xlsx(
     school_name: str,
     term_name: str,
@@ -66,60 +75,46 @@ def generate_bursar_report_xlsx(
     tz = ds.school_zone(timezone_name)
     wb = Workbook()
     ws = wb.active
-    ws.title = "Bursar Report"
+    ws.title = "Fee report"
 
-    money_fmt = f'"{currency}" #,##0.00'
-
-    # Title block
-    ws.merge_cells("A1:H1")
-    ws["A1"] = f"{school_name} — {term_name} Fee Report"
-    xlsx_text(ws["A1"])  # typed text must never become a formula
-    ws["A1"].font = Font(bold=True, size=14, color=INK_900)
-    ws.merge_cells("A2:H2")
-    ws["A2"] = _subtitle(rows, tz)
-    ws["A2"].font = Font(italic=True, size=9, color="3D5280")
-
-    header_row = 3
-    for col, title in enumerate(headers(currency), start=1):
-        cell = ws.cell(row=header_row, column=col, value=title)
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor=INK_900)
-        cell.alignment = Alignment(horizontal="center", wrap_text=True)
-
-    first_data_row = header_row + 1
-    r = first_data_row
-    for row in rows:
-        xlsx_text(ws.cell(row=r, column=1, value=row.admission_number))
-        xlsx_text(ws.cell(row=r, column=2, value=row.full_name))
-        xlsx_text(ws.cell(row=r, column=3, value=row.class_name))
-        ws.cell(row=r, column=4, value=float(row.total_amount)).number_format = money_fmt
-        ws.cell(row=r, column=5, value=float(row.amount_paid)).number_format = money_fmt
-        # Real formula, not a pre-computed value — stays correct if a
-        # bursar edits a billed/paid figure directly in the sheet.
-        ws.cell(row=r, column=6, value=f"=D{r}-E{r}").number_format = money_fmt
-        xlsx_text(ws.cell(row=r, column=7, value=row.status_label()))
+    columns = [
+        ss.Column("Admission No.", "text", min_width=12),
+        ss.Column("Student Name", "text", min_width=18),
+        ss.Column("Class", "text", min_width=10),
+        ss.Column(f"Total Billed ({currency})", "money", min_width=13, total=True),
+        ss.Column(f"Amount Paid ({currency})", "money", min_width=13, total=True),
+        ss.Column(f"Balance ({currency})", "money", min_width=13, total=True),
+        ss.Column("Status", "text", min_width=14),
+        ss.Column("Due Date", "date", min_width=12),
+    ]
+    first = HEADER_ROW + 1
+    table_rows = []
+    for offset, row in enumerate(rows):
+        r = first + offset
         due = ds.to_local(row.due_date, tz)
-        if due is not None:
-            ws.cell(row=r, column=8, value=due.date()).number_format = "DD MMM YYYY"
-        r += 1
-    last_data_row = r - 1
+        table_rows.append([
+            row.admission_number, row.full_name, row.class_name,
+            float(row.total_amount), float(row.amount_paid),
+            # A real formula, not a pre-computed value: stays right if a bursar edits a billed or paid figure.
+            f"=D{r}-E{r}",
+            row.status_label(), due.date() if due else None,
+        ])
 
-    totals_row = r + 1
-    ws.cell(row=totals_row, column=3, value="TOTALS").font = Font(bold=True)
-    # Keep the column titles on screen while scrolling a long class list, and let the bursar sort and filter.
-    ws.freeze_panes = ws.cell(row=first_data_row, column=1)
-    ws.auto_filter.ref = f"A{header_row}:H{max(last_data_row, header_row)}"
-    if last_data_row >= first_data_row:
-        for col in (4, 5, 6):
-            letter = get_column_letter(col)
-            cell = ws.cell(row=totals_row, column=col, value=f"=SUM({letter}{first_data_row}:{letter}{last_data_row})")
-            cell.number_format = money_fmt
-            cell.font = Font(bold=True)
-            cell.fill = PatternFill("solid", fgColor=SURFACE_100)
-
-    widths = [16, 28, 14, 18, 18, 18, 16, 14]
-    for col, width in enumerate(widths, start=1):
-        ws.column_dimensions[get_column_letter(col)].width = width
+    ss.title_block(ws, school_name, f"Fee report — {term_name}", _subtitle(rows, tz), len(columns))
+    last = first + len(rows) - 1
+    span = (lambda col: f"{col}{first}:{col}{last}") if rows else None
+    ss.summary_box(ws, SUMMARY_ROW, [
+        ("Invoices", f"=COUNTA({span('A')})" if span else 0, "0"),
+        (f"Total billed ({currency})", f"=SUM({span('D')})" if span else 0, ss.MONEY),
+        (f"Collected ({currency})", f"=SUM({span('E')})" if span else 0, ss.MONEY),
+        (f"Outstanding ({currency})", f"=SUM({span('F')})" if span else 0, ss.MONEY),
+        ("Collected so far", f"=IF(C{SUMMARY_ROW + 1}=0,0,C{SUMMARY_ROW + 2}/C{SUMMARY_ROW + 1})", ss.PERCENT),
+    ])
+    first, last, totals_row = ss.table(ws, HEADER_ROW, columns, table_rows, totals_label="Total (rows shown)")
+    ss.colour_words(ws, "G", first, last, STATUS_COLOURS)
+    note = ws.cell(row=totals_row + 1, column=1, value="The total row adds up only the rows a filter leaves showing; the summary at the top is the whole term.")
+    note.font = Font(italic=True, size=8, color=ss.INK_600)
+    ss.print_setup(ws, HEADER_ROW, f"{school_name} · {term_name} fee report")
 
     buffer = io.BytesIO()
     wb.save(buffer)
@@ -150,7 +145,7 @@ def generate_bursar_report_csv(
         total_paid += row.amount_paid
         writer.writerow(
             [
-                csv_safe(row.admission_number),
+                csv_keep_digits(row.admission_number),
                 csv_safe(row.full_name),
                 csv_safe(row.class_name),
                 f"{row.total_amount:.2f}",

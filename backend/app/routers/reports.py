@@ -14,7 +14,7 @@ from app.models.school import School
 from app.schemas.aging import AgingReport, BucketKey
 from app.models.enums import InvoiceStatus
 from app.services import document_style as ds
-from app.services.aging_service import ROW_LIMIT, aging_csv, get_aging_report
+from app.services.aging_service import BUCKETS as BUCKET_LABELS, ROW_LIMIT, aging_csv, aging_xlsx, get_aging_report
 from app.schemas.analytics import DashboardAnalyticsResponse, TermCollectionPoint, TopRiskInvoice
 from app.services.export_service import BursarReportRow, generate_bursar_report_csv, generate_bursar_report_xlsx
 from app.services.analytics_service import get_summary_stats, get_collection_by_term, get_top_risk_invoices
@@ -169,18 +169,32 @@ def aging_report(
 def aging_export(
     bucket: BucketKey | None = None,
     class_id: str | None = None,
+    format: Literal["xlsx", "csv"] = "csv",
     school_id: str = Depends(get_school_scope),
     db: Session = Depends(get_db),
     _user=Depends(require_roles("SCHOOL_ADMIN", "BURSAR", "SUPER_ADMIN")),
 ):
-    """The same report as a CSV for Excel — every matching invoice, not just the page shown on screen."""
+    """The same report as a file: every matching invoice, not just the page shown on screen. Excel (.xlsx) is laid
+    out to read and print; CSV is plain data for other software."""
     if not school_id:
         raise HTTPException(400, "SUPER_ADMIN must act within a specific school for the aging report")
     report = get_aging_report(db, school_id, bucket=bucket, class_id=class_id, limit=100_000)
     school = db.get(School, school_id)
-    currency = school.currency if school else None
+    currency = school.currency if school else "KES"
     tz_name = school.timezone if school else None
     today = datetime.now(ds.school_zone(tz_name)).date().isoformat()
+    if format == "xlsx":
+        scope = []
+        if bucket:
+            scope.append(dict(BUCKET_LABELS)[bucket])
+        if class_id:
+            school_class = db.get(SchoolClass, class_id)
+            scope.append(f"Class {school_class.name}" if school_class and school_class.school_id == school_id else "One class")
+        return Response(
+            content=aging_xlsx(report, school.name if school else "", currency, tz_name, " · ".join(scope) or None),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="aging-report-{today}.xlsx"'},
+        )
     return Response(
         content="\ufeff" + aging_csv(report, currency, tz_name),  # BOM so Excel reads UTF-8 names correctly
         media_type="text/csv; charset=utf-8",
