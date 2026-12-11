@@ -67,7 +67,7 @@ def _credit_row(payment: Payment, amount: Decimal, notes: str) -> Payment:
         method=payment.method,
         status=PaymentStatus.CONFIRMED,
         reference_code=payment.reference_code,
-        external_txn_id=payment.external_txn_id,
+        external_txn_id=None,  # unique per M-Pesa transaction (ux_payments_external_txn_id): the main row keeps it
         paid_at=payment.paid_at,
         notes=notes,
     )
@@ -328,8 +328,8 @@ def _allocate_to_open_invoices(db: Session, payment: Payment) -> tuple[Decimal, 
                     amount=take,
                     method=PaymentMethod.MPESA,
                     status=PaymentStatus.CONFIRMED,
-                    reference_code=payment.reference_code,
-                    external_txn_id=payment.external_txn_id,
+                    reference_code=payment.reference_code,  # the M-Pesa code, shown on receipts and statements
+                    external_txn_id=None,  # unique per M-Pesa transaction: only the first slice carries it
                     paid_at=payment.paid_at,
                     notes="Part of one M-Pesa payment applied across several invoices",
                 )
@@ -347,8 +347,8 @@ def _allocate_to_open_invoices(db: Session, payment: Payment) -> tuple[Decimal, 
                     amount=remaining,
                     method=PaymentMethod.MPESA,
                     status=PaymentStatus.CONFIRMED,
-                    reference_code=payment.reference_code,
-                    external_txn_id=payment.external_txn_id,
+                    reference_code=payment.reference_code,  # the M-Pesa code, shown on receipts and statements
+                    external_txn_id=None,  # unique per M-Pesa transaction: only the first slice carries it
                     paid_at=payment.paid_at,
                     notes="Unallocated: the open invoices were cleared before this M-Pesa payment arrived",
                 )
@@ -675,7 +675,7 @@ def apply_unallocated_payment(
         method=original.method,
         status=PaymentStatus.CONFIRMED,
         reference_code=original.reference_code,
-        external_txn_id=original.external_txn_id,
+        # Not external_txn_id: it is unique per M-Pesa transaction, and the original row keeps it.
     )
 
     original.status = PaymentStatus.REVERSED

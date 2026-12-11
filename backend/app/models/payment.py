@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, String, DateTime, ForeignKey, Index, func, Enum as SAEnum, JSON
+from sqlalchemy import CheckConstraint, String, DateTime, ForeignKey, Index, func, text, Enum as SAEnum, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -21,6 +21,11 @@ class Payment(Base):
     # Lets the operator's per-school payment health counts (by status, recent first) stay fast on a big table.
     __table_args__ = (
         Index("ix_payments_school_status_created", "school_id", "status", "created_at"),
+        # One M-Pesa transaction is recorded once (migration d3a7e1c5f9b2). Declared here too so a database built
+        # from the models, as the test suite's is, has it: extra rows for one transaction (a split across invoices,
+        # credit held) carry the code in reference_code only.
+        Index("ux_payments_external_txn_id", "external_txn_id", unique=True,
+              postgresql_where=text("external_txn_id IS NOT NULL")),
         # The ledger is append-only: a payment is cancelled by a linked negative correction row
         # (reverse_payment, apply_unallocated_payment). Any other row must be a positive amount.
         CheckConstraint(
