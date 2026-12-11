@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.invoice import Invoice
 from app.models.student import SchoolClass, Student, Term
 from app.schemas.aging import AgingBucket, AgingReport, AgingRow
+from app.services import document_style as ds
 from app.services.invoice_service import OPEN_INVOICE_STATUSES
 from app.services.text_safety import csv_safe
 
@@ -106,11 +107,26 @@ def get_aging_report(db: Session, school_id: str, *, bucket: str | None = None, 
     )
 
 
-def aging_csv(report: AgingReport) -> str:
-    """Opens cleanly in Excel. Always the full list the filters match, not just the first page on screen."""
+def aging_csv(report: AgingReport, currency: str | None = None, timezone_name: str | None = None) -> str:
+    """Opens cleanly in Excel. Always the full list the filters match, not just the first page on screen.
+
+    The band is written out in words ("1 to 30 days late"): a bare "1-30" is read by Excel as the date 30 January.
+    Due dates are the school's local date, and a closing line totals the balance column."""
+    tz = ds.school_zone(timezone_name)
+    labels = dict(BUCKETS)
+    balance_header = f"Balance ({currency})" if currency else "Balance"
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Student", "Admission no.", "Class", "Term", "Due date", "Days late", "Bucket", "Balance"])
+    w.writerow(["Student", "Admission no.", "Class", "Term", "Invoice no.", "Due date", "Days late", "Overdue band", balance_header])
+    total = Decimal(0)
     for r in report.rows:
-        w.writerow([csv_safe(r.student_name), csv_safe(r.admission_number), csv_safe(r.class_name or ""), csv_safe(r.term_name or ""), r.due_date.date().isoformat(), max(r.days_overdue, 0), r.bucket, f"{r.balance:.2f}"])
+        total += r.balance
+        due = ds.to_local(r.due_date, tz)
+        w.writerow([
+            csv_safe(r.student_name), csv_safe(r.admission_number), csv_safe(r.class_name or ""), csv_safe(r.term_name or ""),
+            ds.invoice_number(r.invoice_id), due.date().isoformat() if due else "", max(r.days_overdue, 0),
+            labels.get(r.bucket, r.bucket), f"{r.balance:.2f}",
+        ])
+    noun = "invoice" if len(report.rows) == 1 else "invoices"
+    w.writerow(["TOTAL", "", "", "", f"{len(report.rows)} {noun}", "", "", "", f"{total:.2f}"])
     return out.getvalue()

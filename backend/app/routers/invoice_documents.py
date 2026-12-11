@@ -18,6 +18,7 @@ from app.models.invoice import Invoice, InvoiceItem, FeeStructure
 from app.models.student import Student, SchoolClass, StudentGuardian, Term
 from app.models.school import School
 from app.models.enums import GuardianLinkStatus
+from app.services import document_style as ds
 from app.services.invoice_pdf_service import generate_invoice_pdf
 from app.services.payment_plan_service import create_payment_plan, cancel_payment_plan, get_active_plan, get_installment_progress
 from app.schemas.payment_plan import TrackedPaymentPlan, TrackedInstallment
@@ -72,10 +73,11 @@ def download_invoice_pdf(
         select(InvoiceItem, FeeStructure)
         .join(FeeStructure, InvoiceItem.fee_structure_id == FeeStructure.id)
         .where(InvoiceItem.invoice_id == invoice.id)
+        .order_by(FeeStructure.is_mandatory.desc(), FeeStructure.category, FeeStructure.name)
     ).all()
 
     pdf_bytes = generate_invoice_pdf(
-        invoice_number=f"INV-{invoice.id[:8].upper()}",
+        invoice_number=ds.invoice_number(invoice.id),
         school_name=school.name,
         student_name=student.full_name,
         admission_number=student.admission_number,
@@ -90,12 +92,15 @@ def download_invoice_pdf(
             {"name": fee_structure.name, "category": fee_structure.category.value, "amount": item.amount}
             for item, fee_structure in item_rows
         ],
+        timezone_name=school.timezone,
+        school_contact=ds.contact_line(school.contact_email, school.contact_phone, school.address),
+        issued_at=invoice.created_at,
     )
 
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="invoice-{invoice.id[:8]}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{ds.invoice_number(invoice.id)}.pdf"'},
     )
 
 

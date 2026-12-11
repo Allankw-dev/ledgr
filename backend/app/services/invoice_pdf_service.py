@@ -9,31 +9,17 @@ Invoices page.
 """
 
 import io
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
-from reportlab.lib.enums import TA_RIGHT, TA_CENTER
+from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from app.services import document_style as ds
 from app.services.text_safety import pdf_markup
-
-INK_900 = colors.HexColor("#16213D")
-INK_600 = colors.HexColor("#3D5280")
-INK_200 = colors.HexColor("#E4E2DA")
-EMERALD_700 = colors.HexColor("#16543C")
-CLAY_700 = colors.HexColor("#8A3626")
-
-INVOICE_STATUS_LABELS = {
-    "PAID": "Paid",
-    "PARTIALLY_PAID": "Partially paid",
-    "ISSUED": "Issued",
-    "OVERDUE": "Overdue",
-    "DRAFT": "Draft",
-    "CANCELLED": "Cancelled",
-}
 
 
 def generate_invoice_pdf(
@@ -49,114 +35,119 @@ def generate_invoice_pdf(
     total_amount: Decimal,
     amount_paid: Decimal,
     items: list[dict],  # [{name, category, amount}]
+    timezone_name: str | None = None,
+    school_contact: str | None = None,
+    issued_at: datetime | None = None,
 ) -> bytes:
+    tz = ds.school_zone(timezone_name)
+    st = ds.styles()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        topMargin=22 * mm,
-        bottomMargin=22 * mm,
-        leftMargin=22 * mm,
-        rightMargin=22 * mm,
+        buffer, pagesize=A4, topMargin=20 * mm, bottomMargin=20 * mm, leftMargin=20 * mm, rightMargin=20 * mm,
+        title=f"Invoice {invoice_number}", author=school_name,
     )
-
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle("InvTitle", parent=styles["Title"], textColor=INK_900, fontSize=19, spaceAfter=2)
-    subtitle_style = ParagraphStyle("InvSubtitle", parent=styles["Normal"], textColor=INK_600, fontSize=10)
-    label_style = ParagraphStyle("Label", parent=styles["Normal"], textColor=INK_600, fontSize=9)
-    balance_style = ParagraphStyle(
-        "Balance", parent=styles["Normal"],
-        textColor=CLAY_700 if (total_amount - amount_paid) > 0 else EMERALD_700,
-        fontSize=22, alignment=TA_CENTER, spaceBefore=4, spaceAfter=4,
-    )
-    footer_style = ParagraphStyle("Footer", parent=styles["Normal"], textColor=INK_600, fontSize=8, alignment=TA_CENTER)
-
-    def fmt_money(amt: Decimal) -> str:
-        return f"{currency} {amt:,.2f}"
 
     balance = total_amount - amount_paid
-    story = []
+    cancelled = status == "CANCELLED"
+    draft = status == "DRAFT"
+    story: list = []
 
-    # Paragraph reads XML-like tags, so every typed value goes through pdf_markup (see text_safety.py).
-    story.append(Paragraph(pdf_markup(school_name), title_style))
-    story.append(Paragraph(f"Invoice — {pdf_markup(term_name)}", subtitle_style))
-    story.append(Spacer(1, 3 * mm))
-    student_line = f"{pdf_markup(student_name)} ({pdf_markup(admission_number)})"
-    if class_name:
-        student_line += f" · {pdf_markup(class_name)}"
-    story.append(Paragraph(student_line, subtitle_style))
+    ds.school_header(story, st, school_name, school_contact, "INVOICE")
+    story.append(Spacer(1, 5 * mm))
+    story.append(HRFlowable(width="100%", thickness=1, color=ds.INK_200))
     story.append(Spacer(1, 4 * mm))
-    story.append(HRFlowable(width="100%", thickness=1, color=INK_200))
-    story.append(Spacer(1, 6 * mm))
 
     details = [
         ["Invoice No.", invoice_number],
-        ["Due date", due_date.strftime("%d %B %Y")],
-        ["Status", INVOICE_STATUS_LABELS.get(status, status.replace("_", " ").title())],
+        ["Billed to", f"{student_name} (Adm. {admission_number})"],
     ]
-    detail_table = Table(details, colWidths=[45 * mm, 105 * mm])
-    detail_table.setStyle(
-        TableStyle(
-            [
-                ("FONTSIZE", (0, 0), (-1, -1), 10),
-                ("TEXTCOLOR", (0, 0), (0, -1), INK_600),
-                ("TEXTCOLOR", (1, 0), (1, -1), INK_900),
-                ("FONTNAME", (1, 0), (1, -1), "Helvetica-Bold"),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ]
-        )
+    if class_name:
+        details.append(["Class", class_name])
+    details.append(["Term", term_name])
+    if issued_at is not None:
+        details.append(["Date issued", ds.fmt_date(issued_at, tz, long=True)])
+    details.append(["Due date", ds.fmt_date(due_date, tz, long=True)])
+    details.append(["Status", ds.invoice_status_label(status, due_date, balance)])
+    detail_table = Table(
+        [[ds.cell(k, st["label"]), ds.cell(v, st["value"])] for k, v in details], colWidths=[40 * mm, 130 * mm]
     )
+    detail_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("TOPPADDING", (0, 0), (-1, -1), 3)]))
     story.append(detail_table)
-    story.append(Spacer(1, 8 * mm))
+    story.append(Spacer(1, 7 * mm))
 
-    story.append(Paragraph("Itemized charges", ParagraphStyle("Section", parent=styles["Heading2"], textColor=INK_900, fontSize=12)))
-    story.append(Spacer(1, 2 * mm))
+    story.append(Paragraph("Charges", st["section"]))
     if items:
-        rows = [["Item", "Category", "Amount"]]
+        rows = [[ds.cell("Item", st["cell_bold"]), ds.cell("Category", st["cell_bold"]), ds.cell(f"Amount ({currency})", st["cell_bold_right"])]]
         for item in items:
-            rows.append([item["name"], item["category"].replace("_", " ").title(), fmt_money(item["amount"])])
-        rows.append(["", "Total", fmt_money(total_amount)])
-        item_table = Table(rows, colWidths=[75 * mm, 55 * mm, 45 * mm])
-        item_table.setStyle(
-            TableStyle(
-                [
-                    ("FONTSIZE", (0, 0), (-1, -1), 9),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), INK_600),
-                    ("TEXTCOLOR", (0, 1), (-1, -2), INK_900),
-                    ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-                    ("TEXTCOLOR", (0, -1), (-1, -1), INK_900),
-                    ("ALIGN", (2, 0), (2, -1), "RIGHT"),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ("TOPPADDING", (0, 0), (-1, -1), 6),
-                    ("LINEBELOW", (0, 0), (-1, -2), 0.4, INK_200),
-                    ("LINEABOVE", (0, -1), (-1, -1), 0.8, INK_900),
-                ]
-            )
-        )
+            rows.append([
+                ds.cell(item["name"], st["cell"]),
+                ds.cell(item["category"].replace("_", " ").capitalize(), st["cell"]),
+                ds.cell(ds.amount(item["amount"]), st["cell_right"]),
+            ])
+        # The invoice total is what is owed. If it was changed after the items were set (a discount, a manual
+        # correction) say so on its own line, so the column still adds up to the total printed under it.
+        items_sum = sum((item["amount"] for item in items), Decimal("0"))
+        if items_sum != total_amount:
+            rows.append([
+                ds.cell("Adjustment", st["cell"]),
+                ds.cell("Difference between the items and the invoice total", st["cell"]),
+                ds.cell(ds.amount(total_amount - items_sum), st["cell_right"]),
+            ])
+        rows.append(["", ds.cell("Total billed", st["cell_bold"]), ds.cell(ds.amount(total_amount), st["cell_bold_right"])])
+        item_table = Table(rows, colWidths=[80 * mm, 55 * mm, 35 * mm], repeatRows=1)
+        item_table.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("LINEBELOW", (0, 0), (-1, -2), 0.4, ds.INK_200),
+            ("LINEABOVE", (0, -1), (-1, -1), 0.8, ds.INK_900),
+        ]))
         story.append(item_table)
     else:
-        story.append(Paragraph("No itemized breakdown available for this invoice.", label_style))
+        story.append(Paragraph("No itemized breakdown is recorded for this invoice.", st["label"]))
 
-    story.append(Spacer(1, 10 * mm))
-    story.append(HRFlowable(width="100%", thickness=1, color=INK_200))
-    story.append(Spacer(1, 6 * mm))
-    story.append(Paragraph("Balance due" if balance > 0 else "Paid in full", label_style))
-    story.append(Paragraph(fmt_money(balance if balance > 0 else total_amount), balance_style))
-    if amount_paid > 0 and balance > 0:
-        story.append(Paragraph(f"{fmt_money(amount_paid)} already paid toward this invoice", label_style))
-
-    story.append(Spacer(1, 10 * mm))
-    story.append(HRFlowable(width="100%", thickness=1, color=INK_200))
+    story.append(Spacer(1, 8 * mm))
+    story.append(HRFlowable(width="100%", thickness=1, color=ds.INK_200))
     story.append(Spacer(1, 4 * mm))
-    story.append(
-        Paragraph(
-            f"Generated by Ledgr on {datetime.now(timezone.utc).strftime('%d %B %Y')}. "
-            "This invoice reflects charges billed to the student's fee account.",
-            footer_style,
-        )
-    )
 
-    doc.build(story)
+    if cancelled:
+        story.append(Paragraph("This invoice has been cancelled. Nothing is due on it.", ParagraphStyle(
+            "Cancelled", parent=st["value"], textColor=ds.CLAY_700, fontSize=13, leading=16, alignment=TA_CENTER)))
+    else:
+        balance_style = ParagraphStyle(
+            "BalanceDue", parent=st["cell_right"], fontName="Helvetica-Bold", fontSize=13, leading=16,
+            textColor=ds.CLAY_700 if balance > 0 else ds.EMERALD_700,
+        )
+        summary = [
+            [ds.cell("Total billed", st["label"]), ds.cell(ds.money(total_amount, currency), st["cell_right"])],
+            [ds.cell("Paid so far", st["label"]), ds.cell(ds.money(amount_paid, currency), st["cell_right"])],
+            [ds.cell("Balance due", st["cell_bold"]), ds.cell(ds.money(max(balance, Decimal("0")), currency), balance_style)],
+        ]
+        summary_table = Table(summary, colWidths=[60 * mm, 50 * mm], hAlign="RIGHT")
+        summary_table.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LINEABOVE", (0, -1), (-1, -1), 0.8, ds.INK_900),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(summary_table)
+        if draft:
+            story.append(Spacer(1, 3 * mm))
+            story.append(Paragraph("Draft: this invoice has not been issued yet and may still change.", st["note"]))
+        elif balance <= 0:
+            story.append(Spacer(1, 3 * mm))
+            story.append(Paragraph("Paid in full. Thank you.", ParagraphStyle(
+                "PaidInFull", parent=st["value"], textColor=ds.EMERALD_700, alignment=TA_CENTER)))
+        else:
+            story.append(Spacer(1, 3 * mm))
+            story.append(Paragraph(
+                f"When paying, quote the admission number <b>{pdf_markup(admission_number)}</b> as the account "
+                "reference so the payment reaches this student's account.", st["note"]))
+
+    story.append(Spacer(1, 8 * mm))
+    story.append(Paragraph(
+        f"Generated by Ledgr on {ds.now_label(tz)}. Amounts are in {pdf_markup(currency)}. "
+        "This invoice shows the charges and payments recorded at that time.", st["footer"]))
+
+    doc.build(story, canvasmaker=ds.page_template(f"Invoice {invoice_number}"))
     return buffer.getvalue()

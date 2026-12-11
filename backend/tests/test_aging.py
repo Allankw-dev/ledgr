@@ -131,7 +131,9 @@ def test_csv_has_a_header_and_one_line_per_invoice(db, clean):
     _inv(db, w, due_in_days=-40, total="1234.5")
     lines = aging_csv(get_aging_report(db, w.school.id)).strip().splitlines()
     assert lines[0].startswith("Student,Admission no.,Class")
-    assert len(lines) == 2 and lines[1].endswith(",31-60,1234.50")
+    # One line per invoice, then the total. The band is in words: Excel reads a bare "31-60" as a date.
+    assert len(lines) == 3 and lines[1].endswith(",31 to 60 days late,1234.50")
+    assert lines[2].startswith("TOTAL,") and lines[2].endswith(",1234.50")
 
 
 @pytest.fixture()

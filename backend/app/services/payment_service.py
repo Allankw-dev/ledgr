@@ -74,6 +74,9 @@ def _credit_row(payment: Payment, amount: Decimal, notes: str) -> Payment:
 
 
 EXCESS_NOTE = "Unallocated: this payment came to more than the invoice still owed"
+# The correction row written when unallocated money is moved onto an invoice. It is bookkeeping, not a refund:
+# documents leave it and the row it cancels out, and show the money once, on the invoice (statement route).
+ALLOCATED_NOTE = "Allocated to an invoice"
 
 
 def record_confirmed_payment(
@@ -677,7 +680,7 @@ def apply_unallocated_payment(
 
     original.status = PaymentStatus.REVERSED
     db.add(Payment(**{**shared, "invoice_id": None, "amount": -original.amount}, reversal_of_id=original.id,
-                   notes="Allocated to an invoice", paid_at=now))
+                   notes=ALLOCATED_NOTE, paid_at=now))
     applied = Payment(**{**shared, "invoice_id": invoice.id, "amount": take},
                       paid_at=original.paid_at or now, notes="Applied from an unallocated payment")
     db.add(applied)

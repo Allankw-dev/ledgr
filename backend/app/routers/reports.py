@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -11,6 +12,8 @@ from app.models.invoice import Invoice
 from app.models.student import Student, SchoolClass, Term
 from app.models.school import School
 from app.schemas.aging import AgingReport, BucketKey
+from app.models.enums import InvoiceStatus
+from app.services import document_style as ds
 from app.services.aging_service import ROW_LIMIT, aging_csv, get_aging_report
 from app.schemas.analytics import DashboardAnalyticsResponse, TermCollectionPoint, TopRiskInvoice
 from app.services.export_service import BursarReportRow, generate_bursar_report_csv, generate_bursar_report_xlsx
@@ -29,7 +32,8 @@ def export_bursar_report(
 ):
     """Per-student billed/paid/balance ledger for a term, as a downloadable
     file. Excel version has live SUM formulas; CSV has plain totals since
-    CSV has no formula support."""
+    CSV has no formula support. Cancelled and draft invoices are left out:
+    nothing is owed on them, and counting them overstated what the term is owed."""
     if not school_id:
         # SUPER_ADMIN has no school. Without this guard the check below was skipped for them and they could
         # export any school's ledger, which the platform routes are deliberately not meant to expose.
@@ -46,8 +50,12 @@ def export_bursar_report(
         select(Invoice, Student, SchoolClass)
         .join(Student, Invoice.student_id == Student.id)
         .outerjoin(SchoolClass, Student.class_id == SchoolClass.id)
-        .where(Invoice.school_id == term.school_id, Invoice.term_id == term_id)
-        .order_by(SchoolClass.name, Student.full_name)
+        .where(
+            Invoice.school_id == term.school_id,
+            Invoice.term_id == term_id,
+            Invoice.status.notin_([InvoiceStatus.CANCELLED, InvoiceStatus.DRAFT]),
+        )
+        .order_by(SchoolClass.name, Student.full_name, Student.admission_number)
     ).all()
 
     rows = [
@@ -58,20 +66,21 @@ def export_bursar_report(
             total_amount=invoice.total_amount,
             amount_paid=invoice.amount_paid,
             status=invoice.status.value,
+            due_date=invoice.due_date,
         )
         for invoice, student, school_class in results
     ]
 
     if format == "csv":
-        content = generate_bursar_report_csv(school.name, term.name, school.currency, rows)
-        media_type = "text/csv"
+        content = generate_bursar_report_csv(school.name, term.name, school.currency, rows, school.timezone)
+        media_type = "text/csv; charset=utf-8"
         ext = "csv"
     else:
-        content = generate_bursar_report_xlsx(school.name, term.name, school.currency, rows)
+        content = generate_bursar_report_xlsx(school.name, term.name, school.currency, rows, school.timezone)
         media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         ext = "xlsx"
 
-    filename = f"bursar-report-{term.name.replace(' ', '-')}.{ext}"
+    filename = f"{ds.safe_filename(f'bursar-report-{term.name}')}.{ext}"
     return Response(
         content=content,
         media_type=media_type,
@@ -168,8 +177,12 @@ def aging_export(
     if not school_id:
         raise HTTPException(400, "SUPER_ADMIN must act within a specific school for the aging report")
     report = get_aging_report(db, school_id, bucket=bucket, class_id=class_id, limit=100_000)
+    school = db.get(School, school_id)
+    currency = school.currency if school else None
+    tz_name = school.timezone if school else None
+    today = datetime.now(ds.school_zone(tz_name)).date().isoformat()
     return Response(
-        content="\ufeff" + aging_csv(report),  # BOM so Excel reads UTF-8 names correctly
+        content="\ufeff" + aging_csv(report, currency, tz_name),  # BOM so Excel reads UTF-8 names correctly
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="aging-report.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="aging-report-{today}.csv"'},
     )
