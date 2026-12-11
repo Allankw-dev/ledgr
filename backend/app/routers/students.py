@@ -32,6 +32,8 @@ from app.models.invoice import Invoice
 from app.models.payment import Payment
 from app.models.school import User, School
 from app.models.enums import UserRole, GuardianLinkStatus, PaymentStatus, InvoiceStatus
+from app.services import document_style as ds
+from app.services.payment_service import ALLOCATED_NOTE
 from app.services.statement_service import generate_fee_statement_pdf
 
 # Everyone who works at the school. Parents are deliberately not in this list.
@@ -838,13 +840,15 @@ def download_fee_statement(
     if term_id and not term:
         raise HTTPException(404, "Term not found")
 
-    invoice_query = select(Invoice).where(Invoice.student_id == student_id).order_by(Invoice.due_date.asc())
+    # Drafts are not bills yet, so a statement never shows them. Cancelled invoices are listed but not counted.
+    invoice_query = (
+        select(Invoice)
+        .where(Invoice.student_id == student_id, Invoice.status != InvoiceStatus.DRAFT)
+        .order_by(Invoice.due_date.asc(), Invoice.id.asc())
+    )
     if term_id:
         invoice_query = invoice_query.where(Invoice.term_id == term_id)
     invoice_rows = db.execute(invoice_query).scalars().all()
-
-    all_term_ids = {inv.term_id for inv in invoice_rows} | ({term_id} if term_id else set())
-    terms_by_id = {t.id: t for t in db.execute(select(Term).where(Term.id.in_(all_term_ids))).scalars().all()} if all_term_ids else {}
 
     invoice_ids = [inv.id for inv in invoice_rows]
     # CONFIRMED + REVERSED: a reversal keeps the original row (REVERSED, +x) and adds
@@ -864,6 +868,40 @@ def download_fee_statement(
         payment_query = payment_query.where(or_(*conditions))
     payment_rows = db.execute(payment_query).scalars().all()
 
+    # Moving credit onto an invoice writes three rows: the credit is marked REVERSED, a -x correction cancels it,
+    # and +x is recorded on the invoice. To a reader that is one payment, not a payment, a reversal and a second
+    # payment, so the cancelling pair is left out. Both rows carry no invoice, so totals are unchanged. Looked up
+    # over the student's whole history: on a one-term statement the correction (dated when the bursar moved the
+    # money) can fall outside the term while the credit it cancels falls inside, and would be counted twice.
+    allocated_ids = set(
+        db.execute(
+            select(Payment.reversal_of_id).where(
+                Payment.student_id == student_id, Payment.notes == ALLOCATED_NOTE, Payment.reversal_of_id.is_not(None)
+            )
+        ).scalars()
+    )
+    payment_rows = [
+        p for p in payment_rows
+        if p.id not in allocated_ids and not (p.notes == ALLOCATED_NOTE and p.reversal_of_id in allocated_ids)
+    ]
+
+    payment_invoice_ids = {p.invoice_id for p in payment_rows if p.invoice_id} - set(invoice_ids)
+    extra_invoices = (
+        {inv.id: inv for inv in db.execute(select(Invoice).where(Invoice.id.in_(payment_invoice_ids))).scalars().all()}
+        if payment_invoice_ids else {}
+    )
+    invoices_by_id = {inv.id: inv for inv in invoice_rows} | extra_invoices
+    all_term_ids = {inv.term_id for inv in invoices_by_id.values()} | ({term_id} if term_id else set())
+    terms_by_id = {t.id: t for t in db.execute(select(Term).where(Term.id.in_(all_term_ids))).scalars().all()} if all_term_ids else {}
+
+    def term_name(invoice) -> str:
+        found = terms_by_id.get(invoice.term_id)
+        return found.name if found else "—"
+
+    def paid_towards(payment) -> str | None:
+        invoice = invoices_by_id.get(payment.invoice_id) if payment.invoice_id else None
+        return f"{ds.invoice_number(invoice.id)} · {term_name(invoice)}" if invoice else None
+
     pdf_bytes = generate_fee_statement_pdf(
         school_name=school.name,
         student_name=student.full_name,
@@ -873,7 +911,8 @@ def download_fee_statement(
         period_label=term.name if term else "All terms",
         invoices=[
             {
-                "term_name": terms_by_id.get(inv.term_id).name if terms_by_id.get(inv.term_id) else "—",
+                "number": ds.invoice_number(inv.id),
+                "term_name": term_name(inv),
                 "due_date": inv.due_date,
                 "total_amount": inv.total_amount,
                 "amount_paid": inv.amount_paid,
@@ -889,13 +928,17 @@ def download_fee_statement(
                 "reference_code": p.reference_code,
                 "is_reversal": p.reversal_of_id is not None,
                 "was_reversed": p.status == PaymentStatus.REVERSED,
+                "on_invoice": p.invoice_id is not None,
+                "applied_to": paid_towards(p),
             }
             for p in payment_rows
         ],
+        timezone_name=school.timezone,
+        school_contact=ds.contact_line(school.contact_email, school.contact_phone, school.address),
     )
 
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="statement-{student.admission_number}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{ds.safe_filename(f"statement-{student.admission_number}")}.pdf"'},
     )

@@ -3,23 +3,23 @@ Payment receipt generation — a clean, professional single-page PDF, built
 with reportlab's Platypus (structured document) API rather than raw canvas
 drawing, since a receipt has clear sections (header, details, footer) that
 map naturally onto flowable elements.
+
+The balance printed is the balance straight after THIS payment, worked out
+by the caller from the payments recorded up to it, so a receipt downloaded
+again months later still says what it said on the day.
 """
 
 import io
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
-from reportlab.lib.enums import TA_RIGHT, TA_CENTER
-from app.services.text_safety import pdf_markup
+from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-INK_900 = colors.HexColor("#16213D")
-INK_600 = colors.HexColor("#3D5280")
-EMERALD_700 = colors.HexColor("#16543C")
+from app.services import document_style as ds
 
 
 def generate_receipt_pdf(
@@ -34,89 +34,66 @@ def generate_receipt_pdf(
     paid_at: datetime | None,
     invoice_total: Decimal | None,
     invoice_balance_after: Decimal | None,
+    timezone_name: str | None = None,
+    school_contact: str | None = None,
+    class_name: str | None = None,
+    applied_to: str | None = None,  # e.g. "INV-1A2B3C4D · Term 1 2026"; None = held as credit
 ) -> bytes:
+    tz = ds.school_zone(timezone_name)
+    st = ds.styles()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        topMargin=25 * mm,
-        bottomMargin=25 * mm,
-        leftMargin=25 * mm,
-        rightMargin=25 * mm,
+        buffer, pagesize=A4, topMargin=22 * mm, bottomMargin=22 * mm, leftMargin=22 * mm, rightMargin=22 * mm,
+        title=f"Receipt {receipt_number}", author=school_name,
     )
 
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle("ReceiptTitle", parent=styles["Title"], textColor=INK_900, fontSize=20, spaceAfter=2)
-    subtitle_style = ParagraphStyle("ReceiptSubtitle", parent=styles["Normal"], textColor=INK_600, fontSize=10)
-    label_style = ParagraphStyle("Label", parent=styles["Normal"], textColor=INK_600, fontSize=9)
-    amount_style = ParagraphStyle(
-        "Amount", parent=styles["Normal"], textColor=EMERALD_700, fontSize=26, alignment=TA_CENTER, spaceBefore=4, spaceAfter=4
-    )
-    footer_style = ParagraphStyle("Footer", parent=styles["Normal"], textColor=INK_600, fontSize=8, alignment=TA_CENTER)
-
-    def fmt_money(amt: Decimal) -> str:
-        return f"{currency} {amt:,.2f}"
-
-    story = []
-
-    story.append(Paragraph(pdf_markup(school_name), title_style))  # Paragraph reads tags: escape typed text
-    story.append(Paragraph("Payment Receipt", subtitle_style))
+    story: list = []
+    ds.school_header(story, st, school_name, school_contact, "PAYMENT RECEIPT")
     story.append(Spacer(1, 4 * mm))
-    story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#E4E2DA")))
+    story.append(HRFlowable(width="100%", thickness=1, color=ds.INK_200))
     story.append(Spacer(1, 6 * mm))
 
-    story.append(Paragraph("Amount received", label_style))
-    story.append(Paragraph(fmt_money(amount), amount_style))
+    story.append(Paragraph("Amount received", ParagraphStyle("AmtLabel", parent=st["label"], alignment=TA_CENTER)))
+    story.append(Paragraph(ds.money(amount, currency), ParagraphStyle(
+        "Amount", parent=st["value"], textColor=ds.EMERALD_700, fontSize=24, leading=30, alignment=TA_CENTER, spaceBefore=2)))
     story.append(Spacer(1, 6 * mm))
 
-    method_labels = {
-        "MPESA": "M-Pesa",
-        "BANK_TRANSFER": "Bank Transfer",
-        "CASH": "Cash",
-        "CARD": "Card",
-        "CHEQUE": "Cheque",
-        "OTHER": "Other",
-    }
-
-    paid_at_str = paid_at.strftime("%d %B %Y, %H:%M") if paid_at else "—"
     details = [
         ["Receipt No.", receipt_number],
-        ["Student", f"{student_name} ({admission_number})"],
-        ["Date paid", paid_at_str],
-        ["Payment method", method_labels.get(method.upper(), method.replace("_", " ").title())],
+        ["Student", f"{student_name} (Adm. {admission_number})"],
+    ]
+    if class_name:
+        details.append(["Class", class_name])
+    details += [
+        ["Date paid", ds.fmt_datetime(paid_at, tz)],
+        ["Payment method", ds.METHOD_LABELS.get(method.upper(), method.replace("_", " ").capitalize())],
     ]
     if reference_code:
-        details.append(["Reference", reference_code])
-    if invoice_total is not None:
-        details.append(["Invoice total", fmt_money(invoice_total)])
-    if invoice_balance_after is not None:
-        details.append(["Balance remaining", fmt_money(invoice_balance_after)])
+        details.append(["Transaction reference", reference_code])
+    if applied_to or invoice_total is not None:
+        details.append(["Paid towards", applied_to or "Invoice"])
+        if invoice_total is not None:
+            details.append(["Invoice total", ds.money(invoice_total, currency)])
+        if invoice_balance_after is not None:
+            details.append(["Balance after this payment", ds.money(invoice_balance_after, currency)])
+    else:
+        details.append(["Paid towards", "Held as credit on the student's account (not yet applied to an invoice)"])
 
-    table = Table(details, colWidths=[45 * mm, 105 * mm])
-    table.setStyle(
-        TableStyle(
-            [
-                ("FONTSIZE", (0, 0), (-1, -1), 10),
-                ("TEXTCOLOR", (0, 0), (0, -1), INK_600),
-                ("TEXTCOLOR", (1, 0), (1, -1), INK_900),
-                ("FONTNAME", (1, 0), (1, -1), "Helvetica-Bold"),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("LINEBELOW", (0, 0), (-1, -2), 0.5, colors.HexColor("#E4E2DA")),
-            ]
-        )
-    )
+    table = Table([[ds.cell(k, st["label"]), ds.cell(v, st["value"])] for k, v in details], colWidths=[50 * mm, 116 * mm])
+    table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("LINEBELOW", (0, 0), (-1, -2), 0.5, ds.INK_200),
+    ]))
     story.append(table)
     story.append(Spacer(1, 12 * mm))
-    story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#E4E2DA")))
+    story.append(HRFlowable(width="100%", thickness=1, color=ds.INK_200))
     story.append(Spacer(1, 4 * mm))
-    story.append(
-        Paragraph(
-            f"Generated by Ledgr on {datetime.now(timezone.utc).strftime('%d %B %Y')}. "
-            "This receipt confirms a payment received and recorded against the student's fee account.",
-            footer_style,
-        )
-    )
+    story.append(Paragraph(
+        f"Generated by Ledgr on {ds.now_label(tz)}. This receipt confirms a payment received and recorded "
+        "against the student's fee account. The balance shown is the balance immediately after this payment; "
+        "the current balance is on the student's fee statement.", st["footer"]))
 
-    doc.build(story)
+    doc.build(story, canvasmaker=ds.page_template(f"Receipt {receipt_number}"))
     return buffer.getvalue()
