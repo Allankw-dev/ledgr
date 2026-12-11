@@ -15,7 +15,12 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import '@fontsource/ibm-plex-mono/latin-600.css'
 import App from './App.tsx'
+import { bootstrapSession } from './api/session'
 import './index.css'
+
+// Get a fresh access token from the sign-in cookie, if this browser has signed in before. Protected screens show
+// "Signing you in…" until this settles.
+void bootstrapSession()
 
 // Error tracking is off unless VITE_SENTRY_DSN is set (Vercel env var). Errors only —
 // no tracing/session replay, and no personal data is sent.

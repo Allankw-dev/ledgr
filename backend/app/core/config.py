@@ -5,6 +5,13 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 
+def env_file_from_environment() -> str | None:
+    """Which file the settings are read from, besides the environment: backend/.env unless LEDGR_ENV_FILE says
+    otherwise. LEDGR_ENV_FILE="" reads no file at all; the test suite sets that (tests/conftest.py) so a developer's
+    real credentials in .env never reach a test run."""
+    return os.environ.get("LEDGR_ENV_FILE", ".env") or None
+
+
 class Settings(BaseSettings):
     # Supabase Postgres connection string (use the Session pooler URI —
     # SQLAlchemy doesn't need the pgbouncer transaction-mode URL the way
@@ -278,7 +285,7 @@ class Settings(BaseSettings):
         return self
 
     class Config:
-        env_file = ".env"
+        env_file = env_file_from_environment()
 
 
 settings = Settings()  # type: ignore[call-arg]

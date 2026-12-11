@@ -202,8 +202,8 @@ export function AuthPage({ initialMode }: AuthPageProps) {
     isPlatformAuthenticatorAvailable().then(setFingerprintAvailable);
   }, []);
 
-  function completeLogin(token: string, user: Parameters<typeof setSession>[1], refreshToken?: string | null) {
-    setSession(token, user, refreshToken);
+  function completeLogin(token: string, user: Parameters<typeof setSession>[1]) {
+    setSession(token, user); // the refresh token is an HttpOnly cookie the server set; this code never sees it
     navigate(user.role === 'PARENT' ? '/parent/dashboard' : user.role === 'TEACHER' ? '/class-groups' : user.role === 'SUPER_ADMIN' ? '/platform' : '/dashboard');
   }
 
@@ -214,7 +214,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       const { options, challenge_id } = await getLoginOptions();
       const credential = await performAuthentication(options);
       const result = await verifyLogin(challenge_id, credential);
-      completeLogin(result.token, result.user, result.refresh_token);
+      completeLogin(result.token, result.user);
     } catch (err: unknown) {
       const name = (err as { name?: string })?.name;
       if (name !== 'NotAllowedError') {
@@ -234,7 +234,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       if ('requires_2fa' in result) {
         setChallengeToken(result.challenge_token);
       } else {
-        completeLogin(result.token, result.user, result.refresh_token);
+        completeLogin(result.token, result.user);
       }
     } catch (err: unknown) {
       setLoginError(loginFailureMessage(err));
@@ -251,7 +251,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       if ('requires_2fa' in result) {
         setChallengeToken(result.challenge_token);
       } else {
-        completeLogin(result.token, result.user, result.refresh_token);
+        completeLogin(result.token, result.user);
       }
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
@@ -279,7 +279,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       // delayed a beat so the confirmation is actually seen.
       setVerifiedUser(result.user);
       setVerifyStage('success');
-      setTimeout(() => completeLogin(result.token, result.user, result.refresh_token), 1100);
+      setTimeout(() => completeLogin(result.token, result.user), 1100);
     } catch (err) {
       // Say what actually went wrong. Every failure used to read "Incorrect code",
       // which hid a timed-out sign-in, the rate limit and a dropped connection —
@@ -345,7 +345,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
     setSuError(null);
     setSuLoading(true);
     try {
-      const { token, user, refresh_token } = await registerParent({
+      const { token, user } = await registerParent({
         full_name: suFullName.trim(),
         email: suEmail.trim(),
         phone: suPhone.trim(),
@@ -353,7 +353,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         accept_terms: suAcceptTerms,
         confirm_guardian: suConfirmGuardian,
       });
-      setSession(token, user, refresh_token);
+      setSession(token, user);
       navigate('/verify-child', { state: { admissionNumber: suAdmissionNumber.trim() } });
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
@@ -378,7 +378,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         setSuError('This email belongs to a staff account. Please sign in from the staff login instead.');
         return;
       }
-      setSession(result.token, result.user, result.refresh_token);
+      setSession(result.token, result.user);
       navigate('/verify-child');
     } catch {
       setSuError('Could not sign up with Google. Please try again.');

@@ -12,7 +12,7 @@ function alreadyAcknowledged(): boolean {
 }
 
 /**
- * Tells people what Ledgr keeps on their device. Ledgr sets no cookies and has no advertising; its only analytics
+ * Tells people what Ledgr keeps on their device. Ledgr sets one strictly necessary sign-in cookie and has no advertising; its only analytics
  * (Vercel Web Analytics) is cookie-free and anonymous, so nothing here needs a consent choice: this is a notice with
  * one button, not a fake "accept all". If cookies, advertising or cross-site tracking are ever added, replace this
  * with a real accept/decline banner that blocks them until the person agrees.

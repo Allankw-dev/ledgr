@@ -4,7 +4,8 @@ import logging
 import secrets
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from google.oauth2 import id_token as google_id_token
@@ -32,7 +33,7 @@ from app.core.security import (
     _email_fingerprint,
 )
 from app.core.totp import diagnose_failed_code, generate_totp_secret, get_provisioning_uri, verify_totp_code
-from app.core import background, login_throttle
+from app.core import background, login_throttle, session_cookie
 from app.core.jobs import enqueue
 from app.core.rate_limit import limiter
 from app.core.deps import get_current_user, require_roles, CurrentUser
@@ -139,7 +140,9 @@ def _resolve_parent_school_id(db: Session, email: str, phone_key_value: str | No
 
 @router.post("/register-parent", response_model=TokenResponse, status_code=201)
 @limiter.limit("30/minute")  # per IP; many parents sign up from the school's wifi on enrolment day
-def register_parent(request: Request, data: RegisterParentRequest, db: Session = Depends(get_system_db)):
+def register_parent(
+    request: Request, response: Response, data: RegisterParentRequest, db: Session = Depends(get_system_db)
+):
     """
     Public self-signup for a parent. Deliberately creates ONLY the account
     here, with no student link yet. Linking is a separate, explicit step
@@ -173,7 +176,7 @@ def register_parent(request: Request, data: RegisterParentRequest, db: Session =
     db.commit()
     db.refresh(parent)
 
-    return _build_token_response(db, parent)
+    return _build_token_response(db, parent, request=request, response=response)
 
 
 def _find_user_by_identifier(db: Session, identifier: str) -> User | None:
@@ -288,11 +291,20 @@ def _audit_failed_login(db: Session, identifier: str, request: Request) -> None:
         logger.warning("Could not record failed-login audit entry", exc_info=True)
 
 
-def _token_response(user: User, refresh_token: str, school_name: str | None = None) -> TokenResponse:
+def _token_response(
+    user: User, refresh_token: str, school_name: str | None = None, *, request: Request, response: Response
+) -> TokenResponse:
+    """The current frontend (X-Requested-With: ledgr) gets the refresh token ONLY as an HttpOnly cookie, never in the
+    body, so no page script can read it (core/session_cookie.py). A tab still on the previous frontend sends no such
+    header and keeps the old body token for one release, so the deploy signs nobody out."""
     token = create_access_token(user.id, user.school_id, user.role.value, user.token_version or 0)
+    body_refresh_token: str | None = refresh_token
+    if session_cookie.wants_cookie(request):
+        session_cookie.set_refresh_cookie(response, refresh_token)
+        body_refresh_token = None
     return TokenResponse(
         token=token,
-        refresh_token=refresh_token,
+        refresh_token=body_refresh_token,
         user={
             "id": user.id,
             "email": user.email,
@@ -304,14 +316,18 @@ def _token_response(user: User, refresh_token: str, school_name: str | None = No
     )
 
 
-def _build_token_response(db: Session, user: User, school_name: str | None = None) -> TokenResponse:
+def _build_token_response(
+    db: Session, user: User, school_name: str | None = None, *, request: Request, response: Response
+) -> TokenResponse:
     """A fresh sign-in: short-lived access token + a new refresh-token family."""
-    return _token_response(user, issue_refresh_token(db, user), school_name)
+    return _token_response(user, issue_refresh_token(db, user), school_name, request=request, response=response)
 
 
 @router.post("/register-school", response_model=TokenResponse, status_code=201)
 @limiter.limit("5/minute")
-def register_school(request: Request, data: RegisterSchoolRequest, db: Session = Depends(get_system_db)):
+def register_school(
+    request: Request, response: Response, data: RegisterSchoolRequest, db: Session = Depends(get_system_db)
+):
     """
     First-run setup: creates the very first school and its SCHOOL_ADMIN. This public endpoint refuses once
     any school exists, from anyone, so a stranger can never open a second school on a live system.
@@ -359,10 +375,12 @@ def register_school(request: Request, data: RegisterSchoolRequest, db: Session =
     db.refresh(admin)
     db.refresh(school)
 
-    return _build_token_response(db, admin, school.name)
+    return _build_token_response(db, admin, school.name, request=request, response=response)
 
 
-def _complete_login(user: User, db: Session) -> Union[TokenResponse, TwoFactorRequiredResponse]:
+def _complete_login(
+    user: User, db: Session, request: Request, response: Response
+) -> Union[TokenResponse, TwoFactorRequiredResponse]:
     """Shared by password login and Google sign-in — once we know WHO the
     user is and that they're allowed in, the rest (2FA gate, last_login_at,
     issuing our own JWT) is identical regardless of how they proved it."""
@@ -371,13 +389,13 @@ def _complete_login(user: User, db: Session) -> Union[TokenResponse, TwoFactorRe
 
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
-    return _build_token_response(db, user)
+    return _build_token_response(db, user, request=request, response=response)
 
 
 @router.post("/login", response_model=Union[TokenResponse, TwoFactorRequiredResponse])
 @limiter.limit("60/minute")  # per IP: generous on purpose — a school's wifi or a mobile carrier puts many real
 #                              parents behind one address. The real guard is the per-ACCOUNT throttle below.
-def login(request: Request, data: LoginRequest, db: Session = Depends(get_system_db)):
+def login(request: Request, response: Response, data: LoginRequest, db: Session = Depends(get_system_db)):
     if login_throttle.is_locked(data.email):
         raise HTTPException(429, "Too many failed attempts on this account. Wait 15 minutes, or use \"Forgot password\".")
     user = _authenticate(db, data.email, data.password)
@@ -387,12 +405,12 @@ def login(request: Request, data: LoginRequest, db: Session = Depends(get_system
         raise HTTPException(401, "Invalid email/phone or password")
 
     login_throttle.clear(data.email)
-    return _complete_login(user, db)
+    return _complete_login(user, db, request, response)
 
 
 @router.post("/google", response_model=Union[TokenResponse, TwoFactorRequiredResponse])
 @limiter.limit("60/minute")
-def google_auth(request: Request, data: GoogleAuthRequest, db: Session = Depends(get_system_db)):
+def google_auth(request: Request, response: Response, data: GoogleAuthRequest, db: Session = Depends(get_system_db)):
     """Verifies the ID token Google's Sign In button hands back to the
     frontend, then either logs in a matching existing account or — for a
     brand-new email — self-registers a PARENT the same way register-parent
@@ -418,7 +436,7 @@ def google_auth(request: Request, data: GoogleAuthRequest, db: Session = Depends
     if user:
         if not user.is_active:
             raise HTTPException(401, "This account has been deactivated. Contact your school office.")
-        return _complete_login(user, db)
+        return _complete_login(user, db, request, response)
 
     # No matching account: self-register as a parent, the same way register-parent does. That needs the same two
     # confirmations as the sign-up form (the sign-up tab sends them; the sign-in tab does not).
@@ -443,7 +461,7 @@ def google_auth(request: Request, data: GoogleAuthRequest, db: Session = Depends
     db.commit()
     db.refresh(new_user)
 
-    return _complete_login(new_user, db)
+    return _complete_login(new_user, db, request, response)
 
 
 def _log_failed_2fa(stage: str, user_id: str, secret: str, code: str) -> None:
@@ -460,7 +478,9 @@ def _log_failed_2fa(stage: str, user_id: str, secret: str, code: str) -> None:
 
 @router.post("/2fa/verify-login", response_model=TokenResponse)
 @limiter.limit("10/minute")
-def verify_login(request: Request, data: TwoFactorVerifyLoginRequest, db: Session = Depends(get_system_db)):
+def verify_login(
+    request: Request, response: Response, data: TwoFactorVerifyLoginRequest, db: Session = Depends(get_system_db)
+):
     """Second step of login for accounts with 2FA enabled."""
     try:
         user_id = decode_2fa_challenge_token(data.challenge_token)
@@ -478,7 +498,7 @@ def verify_login(request: Request, data: TwoFactorVerifyLoginRequest, db: Sessio
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
 
-    return _build_token_response(db, user)
+    return _build_token_response(db, user, request=request, response=response)
 
 
 @router.post("/2fa/setup", response_model=TwoFactorSetupResponse)
@@ -642,22 +662,34 @@ def reset_password(request: Request, data: ResetPasswordRequest, db: Session = D
 
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit("60/minute")
-def refresh_session(request: Request, data: RefreshRequest, db: Session = Depends(get_system_db)):
+def refresh_session(request: Request, response: Response, data: RefreshRequest, db: Session = Depends(get_system_db)):
     """Swap a refresh token for a new access token + a new refresh token. The
-    old refresh token is single-use — see services/refresh_token_service.py."""
-    result = rotate_refresh_token(db, data.refresh_token)
+    old refresh token is single-use — see services/refresh_token_service.py.
+
+    The token comes from the body (a tab on the previous frontend, or the current one moving such a token into the
+    cookie once) or from the HttpOnly cookie, which needs the frontend's header and a trusted Origin."""
+    from_cookie = data.refresh_token is None
+    raw = data.refresh_token or session_cookie.cookie_token(request)
+    result = rotate_refresh_token(db, raw) if raw else None
     if result is None:
-        raise HTTPException(401, "Your session has expired. Please sign in again.")
+        expired = JSONResponse({"detail": "Your session has expired. Please sign in again."}, status_code=401)
+        if from_cookie and raw:
+            session_cookie.clear_refresh_cookie(expired)  # a dead cookie would only be sent again and again
+        return expired
     user, new_refresh = result
-    return _token_response(user, new_refresh)
+    return _token_response(user, new_refresh, request=request, response=response)
 
 
 @router.post("/logout")
 @limiter.limit("60/minute")
-def logout(request: Request, data: RefreshRequest, db: Session = Depends(get_system_db)):
+def logout(request: Request, response: Response, data: RefreshRequest, db: Session = Depends(get_system_db)):
     """Ends this device's session for good. Idempotent and always 200 — the
-    caller is signing out either way, and it shouldn't learn anything about tokens."""
-    revoke_token_family(db, data.refresh_token)
+    caller is signing out either way, and it shouldn't learn anything about tokens.
+    (Except 403 when the cookie is offered without the frontend's header and a trusted Origin: see refresh.)"""
+    raw = data.refresh_token or session_cookie.cookie_token(request)
+    if raw:
+        revoke_token_family(db, raw)
+    session_cookie.clear_refresh_cookie(response)
     return {"ok": True}
 
 

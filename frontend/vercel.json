@@ -36,6 +36,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/auth/:path*",
+      "destination": "https://ledgr-ek9e.onrender.com/api/auth/:path*"
+    },
+    {
       "source": "/((?!_vercel/).*)",
       "destination": "/index.html"
     }

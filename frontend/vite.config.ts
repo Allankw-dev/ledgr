@@ -1,7 +1,12 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+
+// Sign-in requests (/api/auth/*) go to the app's own origin so the HttpOnly refresh cookie is first-party. In
+// production vercel.json forwards them to the API; here the dev server does the same. Every other call still goes
+// straight to VITE_API_URL.
+const apiTarget = loadEnv(process.env.NODE_ENV ?? 'development', process.cwd(), 'VITE_').VITE_API_URL || 'http://localhost:4000'
 
 // The backend (CORS), Google sign-in, saved passwords and email links all
 // expect the app at http://localhost:5173 — NOT http://127.0.0.1:5173, which
@@ -28,6 +33,10 @@ export default defineConfig({
     // silent drift is what was causing "my changes aren't showing up"
     // (you were looking at the old server on a different port).
     strictPort: true,
+    proxy: {
+      // The browser's Origin header (http://localhost:5173) is passed through unchanged; the API checks it.
+      '/api/auth': { target: apiTarget, changeOrigin: true },
+    },
   },
   // Component and hook tests (npm test). jsdom stands in for the browser.
   test: {

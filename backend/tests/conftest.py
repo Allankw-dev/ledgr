@@ -31,6 +31,8 @@ if TEST_DB_URL:
             "(the suite drops and recreates tables)."
         )
 
+# Never read backend/.env: it holds a developer's real M-Pesa, SMTP, SMS and AI credentials (app/core/config.py).
+os.environ["LEDGR_ENV_FILE"] = ""
 os.environ["DATABASE_URL"] = TEST_DB_URL or "postgresql://nobody:nothing@127.0.0.1:1/ledgr_test"
 os.environ["APP_DATABASE_URL"] = os.environ["DATABASE_URL"]  # never fall through to a real .env value
 os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret-123456"
