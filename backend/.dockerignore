@@ -1,0 +1,14 @@
+# Never bake secrets, local data or the Windows virtualenv into an image.
+.env
+.env.*
+venv/
+.venv/
+uploads/
+backups/
+media/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+loadtest/results/
