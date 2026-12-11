@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, func, Enum as SAEnum
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, Index, func, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -10,6 +10,7 @@ from app.models.enums import GuardianLinkStatus
 
 class Term(Base):
     __tablename__ = "terms"
+    __table_args__ = (Index("ix_terms_school", "school_id"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False)
@@ -22,6 +23,7 @@ class Term(Base):
 
 class SchoolClass(Base):
     __tablename__ = "school_classes"
+    __table_args__ = (Index("ix_school_classes_school", "school_id"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False)
@@ -34,7 +36,7 @@ class Student(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
-    class_id: Mapped[str | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True)
+    class_id: Mapped[str | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True, index=True)
     admission_number: Mapped[str] = mapped_column(String, nullable=False)
     full_name: Mapped[str] = mapped_column(String, nullable=False)
     date_of_birth: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -55,6 +57,10 @@ class StudentGuardian(Base):
     PENDING and require a bursar to confirm before any real data is shown."""
 
     __tablename__ = "student_guardians"
+    __table_args__ = (
+        Index("ix_student_guardians_student_status", "student_id", "status"),
+        Index("ix_student_guardians_user_status", "user_id", "status"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), nullable=False)

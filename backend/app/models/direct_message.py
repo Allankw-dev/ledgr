@@ -38,7 +38,7 @@ class DirectMessage(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("direct_conversations.id", ondelete="CASCADE"), nullable=False)
-    sender_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    sender_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     body_enc: Mapped[str] = mapped_column(Text, nullable=False)
     key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -66,7 +66,10 @@ class DirectBlock(Base):
     blocked_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    __table_args__ = (UniqueConstraint("blocker_user_id", "blocked_user_id", name="uq_direct_block_pair"),)
+    __table_args__ = (
+        UniqueConstraint("blocker_user_id", "blocked_user_id", name="uq_direct_block_pair"),
+        Index("ix_direct_blocks_blocked", "blocked_user_id"),
+    )
 
 
 class DirectReport(Base):
@@ -79,9 +82,9 @@ class DirectReport(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
-    conversation_id: Mapped[str] = mapped_column(ForeignKey("direct_conversations.id", ondelete="CASCADE"), nullable=False)
-    reporter_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    reported_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("direct_conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    reporter_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    reported_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     category: Mapped[str] = mapped_column(String, nullable=False)
     details_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     evidence_enc: Mapped[str] = mapped_column(Text, nullable=False)

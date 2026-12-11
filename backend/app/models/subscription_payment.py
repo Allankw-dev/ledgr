@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -30,6 +30,7 @@ class SubscriptionPayment(Base):
             unique=True,
             postgresql_where=text("reference IS NOT NULL AND voided_at IS NULL"),
         ),
+        CheckConstraint("amount > 0", name="ck_subscription_payments_amount_positive"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
@@ -41,8 +42,8 @@ class SubscriptionPayment(Base):
     paid_on: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     months_added: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String, nullable=True)
-    recorded_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    recorded_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    voided_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    voided_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     void_reason: Mapped[str | None] = mapped_column(String, nullable=True)

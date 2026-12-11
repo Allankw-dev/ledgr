@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import String, DateTime, ForeignKey, Index, func, Enum as SAEnum, JSON
+from sqlalchemy import CheckConstraint, String, DateTime, ForeignKey, Index, func, Enum as SAEnum, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -19,7 +19,14 @@ class Payment(Base):
 
     __tablename__ = "payments"
     # Lets the operator's per-school payment health counts (by status, recent first) stay fast on a big table.
-    __table_args__ = (Index("ix_payments_school_status_created", "school_id", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_payments_school_status_created", "school_id", "status", "created_at"),
+        # The ledger is append-only: a payment is cancelled by a linked negative correction row
+        # (reverse_payment, apply_unallocated_payment). Any other row must be a positive amount.
+        CheckConstraint(
+            "amount > 0 OR (amount < 0 AND reversal_of_id IS NOT NULL)", name="ck_payments_amount_sign"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
@@ -44,7 +51,7 @@ class AuditLog(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
-    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     action: Mapped[str] = mapped_column(String, nullable=False)  # e.g. "PAYMENT_CONFIRMED"
     entity_type: Mapped[str] = mapped_column(String, nullable=False)  # e.g. "Payment"
     entity_id: Mapped[str] = mapped_column(String, nullable=False)

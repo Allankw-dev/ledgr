@@ -211,6 +211,9 @@ def purge_finished(older_than_days: int = 7) -> None:
         )
         db.execute(text("DELETE FROM idempotency_keys WHERE expires_at < now()"))
         db.execute(text("DELETE FROM refresh_tokens WHERE expires_at < now() - interval '7 days'"))
+        # A ceremony abandoned half-way (closed tab, cancelled fingerprint prompt) leaves its challenge behind; it can
+        # never be used once expired, so nothing is lost by deleting it.
+        db.execute(text("DELETE FROM webauthn_challenges WHERE expires_at < now()"))
         db.commit()
 
 

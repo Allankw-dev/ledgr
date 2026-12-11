@@ -22,7 +22,7 @@ class TypingStatus(Base):
     __tablename__ = "typing_status"
 
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), primary_key=True)
-    parent_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    parent_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
 
     parent_typing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     staff_typing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

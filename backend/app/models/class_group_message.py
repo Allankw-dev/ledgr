@@ -26,7 +26,7 @@ class ClassGroupMessage(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
     class_id: Mapped[str] = mapped_column(ForeignKey("school_classes.id"), nullable=False, index=True)
-    sender_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    sender_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     # Empty string (not NULL) for attachment-only messages.
     body: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
@@ -52,10 +52,13 @@ class ClassGroupMention(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
-    class_id: Mapped[str] = mapped_column(ForeignKey("school_classes.id"), nullable=False)
+    class_id: Mapped[str] = mapped_column(ForeignKey("school_classes.id"), nullable=False, index=True)
     message_id: Mapped[str] = mapped_column(ForeignKey("class_group_messages.id", ondelete="CASCADE"), nullable=False)
     mentioned_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    __table_args__ = (Index("ix_class_group_mentions_user_seen", "mentioned_user_id", "seen_at"),)
+    __table_args__ = (
+        Index("ix_class_group_mentions_user_seen", "mentioned_user_id", "seen_at"),
+        Index("ix_class_group_mentions_message", "message_id"),
+    )

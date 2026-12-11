@@ -29,7 +29,7 @@ class MpesaTransaction(Base):
     __table_args__ = (UniqueConstraint("trans_id", name="uq_mpesa_transactions_trans_id"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
-    trans_id: Mapped[str] = mapped_column(String, nullable=False, index=True)  # Safaricom's unique receipt code
+    trans_id: Mapped[str] = mapped_column(String, nullable=False)  # indexed by uq_mpesa_transactions_trans_id  # Safaricom's unique receipt code
     trans_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     bill_ref_number: Mapped[str | None] = mapped_column(String, nullable=True)  # what the payer typed — expected to be an admission number
@@ -41,9 +41,9 @@ class MpesaTransaction(Base):
         SAEnum(MpesaTransactionStatus), default=MpesaTransactionStatus.UNMATCHED, index=True
     )
     school_id: Mapped[str | None] = mapped_column(ForeignKey("schools.id"), nullable=True, index=True)
-    matched_student_id: Mapped[str | None] = mapped_column(ForeignKey("students.id"), nullable=True)
-    matched_payment_id: Mapped[str | None] = mapped_column(ForeignKey("payments.id"), nullable=True)
-    resolved_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    matched_student_id: Mapped[str | None] = mapped_column(ForeignKey("students.id"), nullable=True, index=True)
+    matched_payment_id: Mapped[str | None] = mapped_column(ForeignKey("payments.id"), nullable=True, index=True)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

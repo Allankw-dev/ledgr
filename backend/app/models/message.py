@@ -28,9 +28,9 @@ class Message(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
     parent_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
-    student_id: Mapped[str | None] = mapped_column(ForeignKey("students.id"), nullable=True)
+    student_id: Mapped[str | None] = mapped_column(ForeignKey("students.id"), nullable=True, index=True)
 
-    sender_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    sender_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     sender_role: Mapped[MessageSenderRole] = mapped_column(SAEnum(MessageSenderRole), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
 

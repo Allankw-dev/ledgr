@@ -37,7 +37,7 @@ class WebAuthnChallenge(Base):
     __tablename__ = "webauthn_challenges"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
-    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     challenge: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     purpose: Mapped[str] = mapped_column(String, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

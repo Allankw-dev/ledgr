@@ -17,7 +17,7 @@ import enum
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -47,7 +47,7 @@ class PaymentPlan(Base):
         SAEnum(PaymentPlanStatus), nullable=False, default=PaymentPlanStatus.ACTIVE
     )
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
-    accepted_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    accepted_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     installments: Mapped[list["PaymentPlanInstallment"]] = relationship(
@@ -57,6 +57,7 @@ class PaymentPlan(Base):
 
 class PaymentPlanInstallment(Base):
     __tablename__ = "payment_plan_installments"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_payment_plan_installments_amount_positive"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     plan_id: Mapped[str] = mapped_column(ForeignKey("payment_plans.id"), nullable=False, index=True)

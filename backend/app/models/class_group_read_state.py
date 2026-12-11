@@ -20,7 +20,7 @@ class ClassGroupReadState(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
-    class_id: Mapped[str] = mapped_column(ForeignKey("school_classes.id"), nullable=False)
+    class_id: Mapped[str] = mapped_column(ForeignKey("school_classes.id"), nullable=False, index=True)
     last_read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # When this person's app last successfully fetched anything for this group
     # (the periodic notification poll counts) — i.e. the message reached their

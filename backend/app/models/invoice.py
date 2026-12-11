@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import String, Numeric, DateTime, ForeignKey, Index, func, Enum as SAEnum, Boolean, Integer
+from sqlalchemy import CheckConstraint, String, Numeric, DateTime, ForeignKey, Index, func, Enum as SAEnum, Boolean, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -16,11 +16,12 @@ class FeeStructure(Base):
     """The 'price list': what a class owes per term, per category."""
 
     __tablename__ = "fee_structures"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_fee_structures_amount_positive"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
-    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"), nullable=False)
-    class_id: Mapped[str | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True)  # null = all classes
+    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"), nullable=False, index=True)
+    class_id: Mapped[str | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True, index=True)  # null = all classes
     category: Mapped[FeeCategory] = mapped_column(SAEnum(FeeCategory), nullable=False)
     name: Mapped[str] = mapped_column(String, nullable=False)
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
@@ -35,12 +36,18 @@ class Invoice(Base):
     # Declared here as well as in the migration that created it (d3a7e1c5f9b2, same name) so a
     # database built straight from the models — like the test suite's — enforces it too. This is
     # the real guard against two requests both billing the same student for the same term.
-    __table_args__ = (Index("ux_invoices_student_term", "student_id", "term_id", unique=True),)
+    __table_args__ = (
+        Index("ux_invoices_student_term", "student_id", "term_id", unique=True),
+        CheckConstraint("total_amount >= 0", name="ck_invoices_total_amount_nonnegative"),
+        # Money beyond what an invoice owes is held as a separate unallocated credit row (payment_service), so
+        # amount_paid never goes past the total. The database refuses it too, whatever code path tries.
+        CheckConstraint("amount_paid >= 0 AND amount_paid <= total_amount", name="ck_invoices_amount_paid_range"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.id"), nullable=False, index=True)
     student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
-    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"), nullable=False)
+    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"), nullable=False, index=True)
     total_amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     amount_paid: Mapped[Decimal] = mapped_column(MONEY, default=0)
     due_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -53,10 +60,11 @@ class Invoice(Base):
 
 class InvoiceItem(Base):
     __tablename__ = "invoice_items"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_invoice_items_amount_positive"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), nullable=False, index=True)
-    fee_structure_id: Mapped[str] = mapped_column(ForeignKey("fee_structures.id"), nullable=False)
+    fee_structure_id: Mapped[str] = mapped_column(ForeignKey("fee_structures.id"), nullable=False, index=True)
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
 
     invoice: Mapped["Invoice"] = relationship(back_populates="items")
