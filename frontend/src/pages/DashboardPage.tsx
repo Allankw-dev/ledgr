@@ -204,7 +204,25 @@ export function DashboardPage() {
                 <p className="text-xs text-ink-400 mt-1">Generate invoices for a term to start tracking payments.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* Phones: two lines per invoice instead of a table that scrolls sideways. */}
+              <ul className="md:hidden divide-y divide-white/[0.05]">
+                {invoices.map((inv) => (
+                  <li key={inv.id} className="px-5 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm text-ink-900 truncate">{inv.student_name}</span>
+                      <StatusBadge status={inv.status} hasActivePaymentPlan={inv.has_active_payment_plan} />
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-3 text-xs text-ink-600">
+                      <span>Due {new Date(inv.due_date).toLocaleDateString('en-KE')}</span>
+                      <span className="figure">
+                        {formatCurrency(Number(inv.amount_paid))} of {formatCurrency(Number(inv.total_amount))}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-ink-400 text-xs">
@@ -230,6 +248,7 @@ export function DashboardPage() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </DxCard>
 

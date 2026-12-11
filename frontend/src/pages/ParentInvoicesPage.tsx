@@ -156,13 +156,13 @@ export function ParentInvoicesPage() {
                 )}
               </div>
 
-              <div className="ledger-lines overflow-x-auto hidden md:block">
+              <div className="overflow-x-auto hidden md:block">
                 {child.invoices.length === 0 ? (
                   <p className="px-5 py-6 text-sm text-ink-600">No invoices yet for this term.</p>
                 ) : (
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="text-left text-ink-600">
+                      <tr className="text-left text-ink-600 whitespace-nowrap">
                         <th className="px-5 py-2 font-medium w-6"></th>
                         <th className="px-5 py-2 font-medium">Due date</th>
                         <th className="px-5 py-2 font-medium text-right">Total</th>
