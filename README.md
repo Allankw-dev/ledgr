@@ -275,7 +275,7 @@ A parent's school is decided by an invite the school created ("Add student" or "
 | **Email** | `BREVO_API_KEY` *or* `RESEND_API_KEY`, plus `EMAIL_FROM_EMAIL` / `EMAIL_FROM_NAME`, optionally `EMAIL_PROVIDER`. `SMTP_*` still works where outbound SMTP isn't blocked |
 | **SMS** | `AFRICASTALKING_USERNAME` / `AFRICASTALKING_API_KEY` |
 | **Sign-in** | `GOOGLE_CLIENT_ID` (also `VITE_GOOGLE_CLIENT_ID` in the frontend), `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME` |
-| **Chat** | `MESSAGE_ENCRYPTION_KEYS`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` for attachments |
+| **Chat** | `MESSAGE_ENCRYPTION_KEYS`, plus `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` for photos and files (create the private bucket with `backend/sql/storage_bucket.sql`). Without them, uploads are refused anywhere but a developer machine, because the server's own disk is wiped on deploy. `/health/status` reports `file_storage` |
 | **Scale and ops** | `REDIS_URL`, `SENTRY_DSN`, `MONITOR_TOKEN`, `SWEEP_HEARTBEAT_URL`, `RUN_SCHEDULER`, `RUN_JOB_WORKER` |
 | **Legal and privacy** | Backend: `API_PUBLIC_URL` (optional; lets mail apps show a one-tap Unsubscribe button). Frontend, set at build time on Vercel: `VITE_LEGAL_ENTITY`, `VITE_LEGAL_REG_NO`, `VITE_LEGAL_ADDRESS`, `VITE_LEGAL_EMAIL`, `VITE_LEGAL_PHONE`, `VITE_ODPC_REG_NO` |
 

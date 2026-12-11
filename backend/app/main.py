@@ -338,5 +338,9 @@ def health_status(token: str = ""):
         if not scheduler.running:
             problems.append("scheduler is not running")
 
+    checks["file_storage"] = settings.file_storage_backend
+    if settings.file_storage_backend == "none":
+        problems.append("no durable file storage: chat photos and files are refused (set SUPABASE_URL and SUPABASE_SERVICE_KEY)")
+
     body = {"status": "degraded" if problems else "ok", "problems": problems, "checks": checks}
     return JSONResponse(status_code=503 if problems else 200, content=body)

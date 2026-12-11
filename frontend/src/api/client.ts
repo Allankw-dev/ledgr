@@ -67,6 +67,11 @@ apiClient.interceptors.response.use(
   }
 );
 
+// True when the server says the thing is gone for good (404), so retrying cannot help.
+export function isNotFound(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 404;
+}
+
 // Extracts a human-readable error message from any error thrown during
 // an API call (axios errors, native errors, or unknown values).
 export function getErrorMessage(error: unknown, fallback = 'An unexpected error occurred'): string {

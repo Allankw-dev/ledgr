@@ -16,7 +16,7 @@ import {
   startDirectConversation,
   unblockUser,
 } from '../api/direct';
-import { getErrorMessage } from '../api/client';
+import { getErrorMessage, isNotFound } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { usePolling } from '../hooks/usePolling';
 import { MessageTicks } from './MessageTicks';
@@ -84,9 +84,10 @@ function formatBytes(n: number) {
 // (there is no shareable link to a private-chat file). Cached so polling doesn't refetch.
 const blobCache = new Map<string, string>();
 
-function DirectAttachment({ conversationId, messageId, attachment }: { conversationId: string; messageId: string; attachment: ChatAttachment }) {
+export function DirectAttachment({ conversationId, messageId, attachment }: { conversationId: string; messageId: string; attachment: ChatAttachment }) {
   const [url, setUrl] = useState<string | null>(() => blobCache.get(messageId) ?? null);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false);
 
   const load = useCallback(async (): Promise<string | null> => {
     const cached = blobCache.get(messageId);
@@ -98,15 +99,16 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
       setUrl(u);
       setFailed(false);
       return u;
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      if (isNotFound(e)) setGone(true);
+      else setFailed(true);
       return null;
     }
   }, [conversationId, messageId]);
 
   useEffect(() => {
-    if (attachment.is_image && !url && !failed) void load();
-  }, [attachment.is_image, url, failed, load]);
+    if (attachment.is_image && !url && !failed && !gone) void load();
+  }, [attachment.is_image, url, failed, gone, load]);
 
   if (attachment.is_image) {
     return (
@@ -117,7 +119,9 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
           </a>
         ) : (
           <div className="w-52 h-36 rounded-md bg-ink-800 flex items-center justify-center text-ink-400 text-xs">
-            {failed ? (
+            {gone ? (
+              <span>This file is no longer available</span>
+            ) : failed ? (
               <button onClick={() => void load()} className="underline">
                 Couldn’t load — tap to retry
               </button>
@@ -133,6 +137,7 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
   return (
     <button
       type="button"
+      disabled={gone}
       onClick={async () => {
         const u = await load();
         if (!u) return;
@@ -148,7 +153,7 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm text-ink-900 truncate">{attachment.name}</span>
-        <span className="block text-[11px] text-ink-400">{failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</span>
+        <span className="block text-[11px] text-ink-400">{gone ? 'No longer available' : failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</span>
       </span>
       <Download className="w-4 h-4 text-ink-600 shrink-0" strokeWidth={2} />
     </button>

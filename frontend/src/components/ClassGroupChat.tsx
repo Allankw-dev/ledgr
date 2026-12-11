@@ -11,6 +11,7 @@ import {
   getAttachmentUrl,
   getMessageReceipts,
 } from '../api/classGroups';
+import { isNotFound } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { usePolling } from '../hooks/usePolling';
 import { MessageTicks } from './MessageTicks';
@@ -101,12 +102,13 @@ function renderBody(body: string, names: string[]) {
 // Short-lived signed links, cached so a 4-second poll doesn't re-request (and re-flash) every image.
 const urlCache = new Map<string, { exp: number; data: AttachmentUrl }>();
 
-function AttachmentView({ classId, messageId, attachment }: { classId: string; messageId: string; attachment: ChatAttachment }) {
+export function AttachmentView({ classId, messageId, attachment }: { classId: string; messageId: string; attachment: ChatAttachment }) {
   const [data, setData] = useState<AttachmentUrl | null>(() => {
     const hit = urlCache.get(messageId);
     return hit && hit.exp > Date.now() ? hit.data : null;
   });
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -114,14 +116,15 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
       urlCache.set(messageId, { exp: Date.now() + (d.expires_in - 60) * 1000, data: d });
       setData(d);
       setFailed(false);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      if (isNotFound(e)) setGone(true);
+      else setFailed(true);
     }
   }, [classId, messageId]);
 
   useEffect(() => {
-    if (!data) void load();
-  }, [data, load]);
+    if (!data && !gone && !failed) void load();
+  }, [data, gone, failed, load]);
 
   if (attachment.is_image) {
     return (
@@ -139,6 +142,16 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
               className="rounded-md max-h-64 max-w-full object-cover"
             />
           </a>
+        ) : gone || failed ? (
+          <div className="w-52 h-36 rounded-md bg-ink-800 flex items-center justify-center text-ink-400 text-xs">
+            {gone ? (
+              <span>This file is no longer available</span>
+            ) : (
+              <button onClick={() => void load()} className="underline">
+                Could not load — tap to retry
+              </button>
+            )}
+          </div>
         ) : (
           <div className="w-52 h-36 rounded-md bg-ink-800 animate-pulse flex items-center justify-center text-ink-400">
             <ImageIcon className="w-6 h-6" strokeWidth={1.5} />
@@ -157,7 +170,7 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
       onClick={(e) => {
         if (!data) {
           e.preventDefault();
-          void load();
+          if (!gone) void load();
         }
       }}
       className="flex items-center gap-3 rounded-md bg-black/25 border border-ink-200 px-3 py-2.5 mb-1.5 hover:bg-black/40 transition-colors"
@@ -167,7 +180,7 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-ink-900 truncate">{attachment.name}</p>
-        <p className="text-[11px] text-ink-400">{failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</p>
+        <p className="text-[11px] text-ink-400">{gone ? 'No longer available' : failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</p>
       </div>
       <Download className="w-4 h-4 text-ink-600 shrink-0" strokeWidth={2} />
     </a>

@@ -181,11 +181,15 @@ class Settings(BaseSettings):
     # bucket (default name below) — files then live in Supabase Storage and
     # every download is a short-lived signed URL. With those unset, files are
     # written to UPLOAD_DIR on local disk, which is fine for development but
-    # is wiped on most hosts at every deploy, so don't use it in production.
+    # is wiped on most hosts at every deploy (Render's free plan included).
+    # So outside development, uploads are REFUSED without Supabase Storage,
+    # unless UPLOADS_PERSISTENT_DISK=true says UPLOAD_DIR is on a disk that
+    # survives deploys (for example a mounted Render persistent disk).
     supabase_url: str | None = None
     supabase_service_key: str | None = None  # server-side only — NEVER expose to the frontend
     supabase_storage_bucket: str = "chat-attachments"
     upload_dir: str = "uploads"
+    uploads_persistent_disk: bool = False
     max_upload_mb: int = 10
     attachment_url_ttl_seconds: int = 300
 
@@ -230,6 +234,18 @@ class Settings(BaseSettings):
         return self.environment != "development" or self.hosted_on_render
 
     @property
+    def file_storage_backend(self) -> str:
+        """Where uploaded files go: "supabase", "local", or "none" (uploads refused).
+
+        "none" only happens outside development with no Supabase Storage and no persistent disk declared: saving
+        there would look like it worked and then lose the file at the next deploy or restart."""
+        if self.supabase_url and self.supabase_service_key:
+            return "supabase"
+        if not self.is_production_like or self.uploads_persistent_disk:
+            return "local"
+        return "none"
+
+    @property
     def cors_origin_list(self) -> list[str]:
         """CORS_ORIGINS split into clean origins: spaces and a trailing slash would otherwise make a
         correct-looking origin silently never match."""
@@ -254,6 +270,17 @@ class Settings(BaseSettings):
                 "SANDBOX (no real phone is prompted, no real money moves). For real payments set "
                 "MPESA_BASE_URL=https://api.safaricom.co.ke",
                 self.mpesa_base_url,
+            )
+        if bool(self.supabase_url) != bool(self.supabase_service_key):
+            log.warning(
+                "FILES: only one of SUPABASE_URL and SUPABASE_SERVICE_KEY is set, so Supabase Storage is not used. "
+                "Set both."
+            )
+        if self.file_storage_backend == "none":
+            log.error(
+                "FILES: no durable file storage, so chat photos and files are REFUSED. Set SUPABASE_URL and "
+                "SUPABASE_SERVICE_KEY (and create the private bucket: sql/storage_bucket.sql), or set "
+                "UPLOADS_PERSISTENT_DISK=true if UPLOAD_DIR is on a disk that survives deploys."
             )
         if self.hosted_on_render and self.environment != "production":
             log.error(
