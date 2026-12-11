@@ -16,7 +16,7 @@ const variantStyles: Record<string, string> = {
   primary: 'btn-neu-primary bg-gradient-to-br from-emerald-700 to-cyan text-[#06110B] disabled:opacity-50',
   secondary: 'neu-raised bg-panel text-ink-900 border border-ink-200 hover:bg-ink-100',
   ghost: 'text-ink-700 hover:bg-ink-100 transition-colors',
-  danger: 'btn-neu-danger bg-clay-600 text-white hover:bg-clay-700',
+  danger: 'btn-neu-danger bg-clay-600 text-ink-950 hover:bg-clay-700',
 };
 
 export function Button({ variant = 'primary', className = '', children, ...props }: ButtonProps) {

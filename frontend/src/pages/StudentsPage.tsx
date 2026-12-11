@@ -302,6 +302,7 @@ export function StudentsPage() {
                               </td>
                               <td className="px-5">
                                 <select
+                                  aria-label={`Class for ${s.full_name}`}
                                   value={s.class_id || ''}
                                   onChange={(e) => handleClassChange(s, e.target.value)}
                                   disabled={classUpdatingId === s.id}
