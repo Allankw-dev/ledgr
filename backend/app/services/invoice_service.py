@@ -92,23 +92,32 @@ def generate_invoices_bulk(
 
     Returns (created, errors) where errors is [{"student_id", "error"}, ...] like before.
     Each chunk commits on its own, so a long run keeps the progress it made, and re-running
-    simply skips the students already done."""
+    simply skips the students already done.
+
+    Students and fees are copied into plain values first. A commit expires every ORM object in the
+    session, so reading student.id after the first chunk's commit quietly reloaded each student
+    one query at a time: 1,500 extra round trips for a school of 2,000, which at production's
+    distance from the database took generation from seconds to nearly five minutes."""
     errors: list[dict] = []
 
     def skip(student_id: str, status: int, detail: str) -> None:
         errors.append({"student_id": student_id, "error": str(HTTPException(status, detail))})
 
+    # (fee_structure_id, amount) pairs: plain values, so a commit between chunks can't expire them.
     fee_rows = db.execute(
-        select(FeeStructure).where(FeeStructure.term_id == term_id, FeeStructure.school_id == school_id)
-    ).scalars().all()
-    school_wide = [fs for fs in fee_rows if fs.class_id is None]
-    by_class: dict[str, list[FeeStructure]] = {}
-    for fs in fee_rows:
-        if fs.class_id is not None:
-            by_class.setdefault(fs.class_id, []).append(fs)
+        select(FeeStructure.id, FeeStructure.class_id, FeeStructure.amount).where(
+            FeeStructure.term_id == term_id, FeeStructure.school_id == school_id
+        )
+    ).all()
+    school_wide = [(fs_id, amount) for fs_id, class_id, amount in fee_rows if class_id is None]
+    by_class: dict[str, list[tuple[str, Decimal]]] = {}
+    for fs_id, class_id, amount in fee_rows:
+        if class_id is not None:
+            by_class.setdefault(class_id, []).append((fs_id, amount))
 
+    targets = [(s.id, s.class_id) for s in students]
     already: set[str] = set()
-    student_ids = [s.id for s in students]
+    student_ids = [student_id for student_id, _ in targets]
     for i in range(0, len(student_ids), 2000):
         already.update(
             db.execute(
@@ -116,16 +125,16 @@ def generate_invoices_bulk(
             ).scalars().all()
         )
 
-    pending: list[tuple[Student, list[FeeStructure]]] = []
-    for student in students:
-        if student.id in already:
-            skip(student.id, 409, "An invoice already exists for this student and term")
+    pending: list[tuple[str, list[tuple[str, Decimal]]]] = []
+    for student_id, class_id in targets:
+        if student_id in already:
+            skip(student_id, 409, "An invoice already exists for this student and term")
             continue
-        fees = [*by_class.get(student.class_id, []), *school_wide] if student.class_id else list(school_wide)
+        fees = [*by_class.get(class_id, []), *school_wide] if class_id else list(school_wide)
         if not fees:
-            skip(student.id, 422, "No fee structure defined for this student's class/term yet")
+            skip(student_id, 422, "No fee structure defined for this student's class/term yet")
             continue
-        pending.append((student, fees))
+        pending.append((student_id, fees))
 
     created = 0
     for i in range(0, len(pending), chunk_size):
@@ -135,20 +144,20 @@ def generate_invoices_bulk(
                 invoices = [
                     Invoice(
                         school_id=school_id,
-                        student_id=student.id,
+                        student_id=student_id,
                         term_id=term_id,
-                        total_amount=sum((fs.amount for fs in fees), Decimal("0")),
+                        total_amount=sum((amount for _, amount in fees), Decimal("0")),
                         due_date=due_date,
                         status=InvoiceStatus.ISSUED,
                     )
-                    for student, fees in chunk
+                    for student_id, fees in chunk
                 ]
                 db.add_all(invoices)
                 db.flush()
                 db.add_all(
-                    InvoiceItem(invoice_id=invoice.id, fee_structure_id=fs.id, amount=fs.amount)
+                    InvoiceItem(invoice_id=invoice.id, fee_structure_id=fs_id, amount=amount)
                     for invoice, (_, fees) in zip(invoices, chunk)
-                    for fs in fees
+                    for fs_id, amount in fees
                 )
                 db.flush()
             db.commit()
@@ -158,12 +167,12 @@ def generate_invoices_bulk(
             # student+term caught it). Redo this chunk one student at a time so every student is
             # still accounted for as created or skipped.
             db.rollback()
-            for student, _ in chunk:
+            for student_id, _ in chunk:
                 try:
-                    generate_invoice_for_student(db, school_id, student.id, term_id, due_date)
+                    generate_invoice_for_student(db, school_id, student_id, term_id, due_date)
                     created += 1
                 except HTTPException as exc:
-                    skip(student.id, exc.status_code, exc.detail)
+                    skip(student_id, exc.status_code, exc.detail)
     if created:
         cache.bump(school_id, "fin")
     return created, errors

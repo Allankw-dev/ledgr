@@ -1,3 +1,4 @@
+import threading
 from datetime import datetime, timedelta, timezone
 
 import jwt  # PyJWT. Replaced python-jose, which has an open advisory with no fixed release and no maintenance.
@@ -14,9 +15,16 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds
 # passwords that start the same would be one password. We refuse them instead (see schemas/passwords.py).
 BCRYPT_MAX_BYTES = 72
 
+# How many bcrypt checks run at once in this process. Each is about 0.4 s of CPU on purpose. Run together, a burst
+# of sign-ins split the CPU between them and every other request: in the load test, 24 parents signing in at once on
+# a 0.5-CPU server held up the next 40 parents' dashboards for 30 s. One at a time, sign-ins queue among themselves
+# and everything else keeps its share (loadtest/README.md).
+_password_checks = threading.BoundedSemaphore(max(1, settings.password_hash_concurrency))
+
 
 def hash_password(plain: str) -> str:
-    return pwd_context.hash(plain)
+    with _password_checks:
+        return pwd_context.hash(plain)
 
 
 def password_needs_rehash(hashed: str) -> bool:
@@ -41,7 +49,8 @@ def decode_token(token: str) -> dict:
 
 def verify_password(plain: str, hashed: str) -> bool:
     try:
-        return pwd_context.verify(plain, hashed)
+        with _password_checks:
+            return pwd_context.verify(plain, hashed)
     except (ValueError, TypeError):
         # A malformed/unrecognised stored hash (bad import, manual edit) must
         # mean "wrong password" — not a 500 — and now that a phone number can

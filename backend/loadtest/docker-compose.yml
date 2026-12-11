@@ -1,0 +1,74 @@
+# A throwaway copy of Ledgr for load testing: its own database, its own network, fake schools, nothing real.
+# Every secret below is a placeholder that only works inside these containers. See loadtest/README.md.
+#
+#   docker compose -f loadtest/docker-compose.yml up -d --build loadtest-db
+#   docker compose -f loadtest/docker-compose.yml run --rm tools python -m loadtest.setup_db
+#   docker compose -f loadtest/docker-compose.yml run --rm tools python -m loadtest.seed
+#   docker compose -f loadtest/docker-compose.yml up -d api
+#   docker compose -f loadtest/docker-compose.yml run --rm tools python -m loadtest.timings
+#   docker compose -f loadtest/docker-compose.yml run --rm locust ...
+#   docker compose -f loadtest/docker-compose.yml down -v
+name: ledgr-loadtest
+
+x-app-env: &app-env
+  LEDGR_ENV_FILE: ""  # never read backend/.env: it holds real credentials
+  ENVIRONMENT: production
+  DATABASE_URL: postgresql://postgres:loadtest-only@loadtest-db:5432/ledgr_loadtest
+  APP_DATABASE_URL: postgresql://ledgr_app:loadtest-only-app@loadtest-db:5432/ledgr_loadtest
+  JWT_SECRET: loadtest-only-jwt-secret-not-used-anywhere-else
+  MPESA_CALLBACK_SECRET: loadtest-only-callback-secret-0123456789
+  MPESA_SHORTCODE: "600999"
+  MESSAGE_ENCRYPTION_KEYS: "1:bG9hZHRlc3Qtb25seS1rZXktMzItYnl0ZXMtbG9uZyE="
+  CORS_ORIGINS: http://localhost:5173
+  FORWARDED_ALLOW_IPS: "*"  # as on Render: each simulated parent arrives from its own address
+  # No email, SMS, AI, Supabase Storage or live M-Pesa settings: nothing here can reach a real person or service.
+
+services:
+  loadtest-db:
+    image: postgres:17
+    # TLS on, as on Supabase: the app requires it in production mode, and its handshake costs round trips too.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "max_connections=200",
+              "-c", "ssl=on", "-c", "ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem",
+              "-c", "ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key"]
+    environment:
+      POSTGRES_PASSWORD: loadtest-only
+      POSTGRES_DB: ledgr_loadtest
+    # Roughly a small hosted database. Supabase's free plan is a shared CPU with 0.5 GB.
+    cpus: ${DB_CPUS:-2}
+    mem_limit: 1g
+    ports: ["127.0.0.1:55440:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  api:
+    build: {context: .., dockerfile: loadtest/Dockerfile}
+    image: ledgr-loadtest-api
+    environment:
+      <<: *app-env
+      WEB_CONCURRENCY: "1"  # what Render starts on this plan (one "Booting worker" per deploy in the logs)
+      DB_LATENCY_MS: ${DB_LATENCY_MS:-0}
+      PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-1}
+    # Render plans: free = 0.1 CPU / 512 MB, Starter = 0.5 CPU / 512 MB, Standard = 1 CPU / 2 GB.
+    cpus: ${API_CPUS:-0.1}
+    mem_limit: ${API_MEM:-512m}
+    cap_add: [NET_ADMIN]  # for the tc delay in entrypoint.sh
+    ports: ["127.0.0.1:4100:4000"]
+    depends_on:
+      loadtest-db: {condition: service_healthy}
+
+  tools:
+    image: ledgr-loadtest-api
+    entrypoint: []
+    environment:
+      <<: *app-env
+      API_URL: http://api:4000
+    volumes: ["./results:/app/loadtest/results"]
+    profiles: [tools]
+
+  locust:
+    image: locustio/locust:2.48.0
+    volumes: [".:/mnt/loadtest"]
+    working_dir: /mnt/loadtest
+    profiles: [tools]

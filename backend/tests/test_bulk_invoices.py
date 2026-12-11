@@ -168,3 +168,26 @@ def test_database_round_trips_do_not_grow_with_the_number_of_students(db, school
     # 31 students: fee structures, existing invoices, then insert+items+commit for one chunk. The old
     # path was ~5 queries PER student (>150 here).
     assert count["n"] <= 12, count["n"]
+
+
+def test_later_chunks_do_not_reload_each_student(db, school):
+    """Each chunk commits, and a commit expires every ORM object in the session. Reading student.id or a fee's amount
+    after that reloads them one query at a time: for a school of 2,000 that was 1,500 extra round trips, which on
+    production's distant database took generation from seconds to nearly five minutes (loadtest/README.md)."""
+    seen: list[str] = []
+
+    def _record(_conn, _cursor, statement, *_args):
+        seen.append(" ".join(statement.split()))
+
+    kids = school.kids
+    [k.id for k in kids]  # loaded before the run, as the route loads them
+    event.listen(system_engine, "before_cursor_execute", _record)
+    try:
+        created, errors = generate_invoices_bulk(db, school.sid, kids, school.term.id, school.due, chunk_size=5)
+    finally:
+        event.remove(system_engine, "before_cursor_execute", _record)
+
+    assert (created, errors) == (31, [])
+    selects = [s for s in seen if s.startswith("SELECT")]
+    assert not [s for s in selects if "FROM students" in s], "a student was reloaded"
+    assert len([s for s in selects if "FROM fee_structures" in s]) == 1, "fee structures were reloaded"

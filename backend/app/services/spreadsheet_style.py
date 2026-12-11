@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from openpyxl.formatting.rule import FormulaRule
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, NamedStyle, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -97,24 +97,17 @@ def table(ws: Worksheet, header_row: int, columns: list[Column], rows: list[list
         )
     ws.row_dimensions[header_row].height = 30
 
+    # One named style per kind of column, given to each cell by name. Setting font, border and alignment cell by cell
+    # made openpyxl compare style objects tens of thousands of times: 6.7 s of CPU for a 2,800-row aging report.
+    styles = [_data_style(ws, column.kind, indents[i]) for i, column in enumerate(columns)]
     first = header_row + 1
     r = first
     for values in rows:
         for col, (column, value) in enumerate(zip(columns, values, strict=True), start=1):
             cell = ws.cell(row=r, column=col, value=value)
+            cell.style = styles[col - 1]
             if column.kind == "text":
-                cell.number_format = "@"  # admission numbers like 0457 stay as typed
-                xlsx_text(cell)
-                if indents[col - 1]:
-                    cell.alignment = Alignment(indent=1)
-            elif column.kind == "money":
-                cell.number_format = MONEY
-            elif column.kind == "date":
-                cell.number_format = DATE
-                cell.alignment = Alignment(horizontal="left", indent=indents[col - 1])
-            elif column.kind == "int":
-                cell.number_format = "0"
-            cell.border = Border(bottom=THIN)
+                xlsx_text(cell)  # typed text is never a formula
         r += 1
     last = r - 1 if rows else header_row
 
@@ -138,6 +131,27 @@ def table(ws: Worksheet, header_row: int, columns: list[Column], rows: list[list
     ws.freeze_panes = ws.cell(row=first, column=1)
     ws.auto_filter.ref = f"A{header_row}:{get_column_letter(len(columns))}{last}"
     return first, last, totals_row
+
+
+def _data_style(ws: Worksheet, kind: str, indent: int) -> str:
+    """The workbook's named style for a data cell of this kind, added the first time it is needed."""
+    name = f"Ledgr {kind}" + (" indented" if indent else "")
+    workbook = ws.parent
+    if name not in workbook.named_styles:
+        style = NamedStyle(name=name, border=Border(bottom=THIN))
+        if kind == "text":
+            style.number_format = "@"  # admission numbers like 0457 stay as typed
+            if indent:
+                style.alignment = Alignment(indent=1)
+        elif kind == "money":
+            style.number_format = MONEY
+        elif kind == "date":
+            style.number_format = DATE
+            style.alignment = Alignment(horizontal="left", indent=indent)
+        elif kind == "int":
+            style.number_format = "0"
+        workbook.add_named_style(style)
+    return name
 
 
 def colour_words(ws: Worksheet, column_letter: str, first: int, last: int, colours: dict[str, str]) -> None:
