@@ -684,3 +684,22 @@ def test_the_paybill_validation_address_authenticates_too(db, school_a, http):
     ok = http.post(f"/api/payments/c2b/validation?token={_school_token(school_a.school)}", json={})
     assert ok.status_code == 200 and ok.json()["ResultCode"] == 0
     assert http.post("/api/payments/c2b/validation?token=wrong", json={}).status_code == 403
+
+
+def test_a_paybill_payment_bigger_than_the_bill_is_recorded_and_the_rest_held_as_credit(db, world, http, monkeypatch):
+    """Found by the load test (loadtest/README.md): the part over the bill is a second row for the same M-Pesa
+    transaction, and copying the code into its external_txn_id broke the unique guard, so the whole payment failed
+    with a 500 and nothing was recorded. Only the main row carries external_txn_id; both show the code to people."""
+    school = make_school(db, "Overpaying School", mode="GLOBAL", admission="1001", total="5000.00")
+    use_global_mpesa(db, school.school, monkeypatch)
+
+    assert _c2b(http, "global-secret-token-123456789", "174379", "1001", amount="8000", trans_id="OVERPAY01").status_code == 200
+    rows = _payments_for(db, school)
+    assert sorted(p.amount for p in rows) == [Decimal("3000"), Decimal("5000")]
+    assert {p.reference_code for p in rows} == {"OVERPAY01"}
+    assert [(p.invoice_id, p.external_txn_id) for p in rows if p.external_txn_id] == [(school.invoice.id, "OVERPAY01")]
+    assert db.get(Invoice, school.invoice.id).status == InvoiceStatus.PAID
+
+    # Safaricom sending the same confirmation again records nothing more.
+    assert _c2b(http, "global-secret-token-123456789", "174379", "1001", amount="8000", trans_id="OVERPAY01").status_code == 200
+    assert len(_payments_for(db, school)) == 2
