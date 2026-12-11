@@ -10,7 +10,7 @@ vi.mock('../api/mpesa', () => ({ getMpesaStatus: vi.fn(), lookupMpesaTransaction
 
 function signInAt(schoolId: string) {
   act(() => {
-    useAuthStore.setState({ token: 't', refreshToken: null, user: { id: 'u1', school_id: schoolId, role: 'PARENT', email: 'p@x.example', full_name: 'P' } as never });
+    useAuthStore.setState({ token: 't', user: { id: 'u1', school_id: schoolId, role: 'PARENT', email: 'p@x.example', full_name: 'P' } as never });
   });
 }
 

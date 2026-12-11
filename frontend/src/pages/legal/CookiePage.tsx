@@ -5,12 +5,16 @@ export function CookiePage() {
   return (
     <LegalLayout
       title="Cookie Policy"
-      intro="Short version: Ledgr does not set cookies and has no advertising trackers. It counts page views anonymously and keeps a few things on your device so the app works."
+      intro="Short version: Ledgr sets one cookie, only to keep you signed in, and has no advertising trackers. It counts page views anonymously and keeps a few things on your device so the app works."
     >
       <H2>1. What Ledgr keeps on your device</H2>
-      <P>These are stored in your browser&apos;s local storage (similar to cookies, but not sent to the server with every request). All are strictly necessary or purely a display preference, so we do not ask for consent to use them.</P>
+      <P>One cookie, strictly necessary for signing in:</P>
       <UL>
-        <li><strong>ledgr-auth</strong>: your sign-in session (access and refresh tokens and your basic account details), so you stay signed in. Removed when you sign out.</li>
+        <li><strong>ledgr_rt</strong>: keeps you signed in between visits. It is sent only to Ledgr&apos;s sign-in addresses, never to other sites, and the page itself cannot read it. It lasts up to 30 days after you last used Ledgr and is removed when you sign out.</li>
+      </UL>
+      <P>The rest is stored in your browser&apos;s local storage (similar to cookies, but not sent to the server with every request). All of it is strictly necessary or purely a display preference, so we do not ask for consent to use any of it.</P>
+      <UL>
+        <li><strong>ledgr-user</strong>: your name, role and school, so the app knows to sign you back in. It holds no password or sign-in key. Removed when you sign out.</li>
         <li><strong>Sidebar setting</strong>: whether you collapsed the side menu.</li>
         <li><strong>Notice dismissed</strong>: remembers that you closed the storage notice, so we do not show it again.</li>
         <li><strong>App files cache</strong>: a copy of the app&apos;s own pages and images so repeat visits load faster. It never holds your fee, invoice or payment data.</li>

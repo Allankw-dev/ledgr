@@ -21,7 +21,16 @@ function fallbackPathFor(role: UserRole): string {
 }
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
-  const { token, user } = useAuthStore();
+  const { token, user, status } = useAuthStore();
+  // On page load the access token is fetched from the sign-in cookie (api/session.ts). Wait for that rather than
+  // sending someone who IS signed in to the login screen.
+  if (status === 'checking') {
+    return (
+      <div role="status" className="flex min-h-screen items-center justify-center text-sm text-gray-500">
+        Signing you in…
+      </div>
+    );
+  }
   if (!token) return <Navigate to="/login" replace />;
 
   if (allowedRoles && user && !allowedRoles.includes(user.role)) {

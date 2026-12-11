@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { useAuthStore } from '../store/authStore';
+import { SESSION_CLIENT_HEADER, useAuthStore } from '../store/authStore';
+import { refreshAccessToken } from './session';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
@@ -8,49 +9,27 @@ export const apiClient = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Attach the JWT to every outgoing request
+// Sign-in endpoints go to this site's OWN origin, which forwards them to the API (vercel.json in production, the
+// Vite dev server locally). That makes the HttpOnly refresh cookie first-party. Everything else goes straight to
+// the API with the access token in the Authorization header, as before (no cookie, no Vercel hop or size limit).
+export function isSessionPath(url: string | undefined): boolean {
+  return Boolean(url && url.startsWith('/api/auth/'));
+}
+
 apiClient.interceptors.request.use((config) => {
   const token = useAuthStore.getState().token;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  if (isSessionPath(config.url)) {
+    config.baseURL = '';
+    config.headers.set(SESSION_CLIENT_HEADER);
+  }
   return config;
 });
 
-// Access tokens are short-lived. On a 401 we try ONE silent refresh with the
-// stored refresh token and replay the request; only if that fails does the
-// session end and the UI fall back to the login screen. Concurrent 401s share a
-// single in-flight refresh — refresh tokens are single-use, so two parallel
-// refreshes with the same token would otherwise race.
-let refreshInFlight: Promise<string | null> | null = null;
-
-function refreshAccessToken(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-  const { refreshToken } = useAuthStore.getState();
-  if (!refreshToken) return Promise.resolve(null);
-
-  refreshInFlight = axios
-    .post(`${API_BASE_URL}/api/auth/refresh`, { refresh_token: refreshToken })
-    .then(({ data }) => {
-      useAuthStore.getState().setTokens(data.token, data.refresh_token);
-      return data.token as string;
-    })
-    .catch(async (err) => {
-      // Another tab may have rotated the token a moment ago — its result is in
-      // localStorage. Pick it up and treat that as success before giving up.
-      await useAuthStore.persist.rehydrate();
-      const latest = useAuthStore.getState();
-      if (latest.refreshToken && latest.refreshToken !== refreshToken && latest.token) return latest.token;
-      // Only a definite "no" from the server ends the session; a network blip
-      // must not sign someone out.
-      if (axios.isAxiosError(err) && err.response?.status === 401) return null;
-      throw err;
-    })
-    .finally(() => {
-      refreshInFlight = null;
-    });
-  return refreshInFlight;
-}
+// Access tokens are short-lived. On a 401 we try ONE silent refresh (api/session.ts, using the cookie) and replay
+// the request; only if that fails does the session end and the UI fall back to the login screen.
 
 // The backend's shared auth dependency (core/deps.py) answers a dead/expired
 // access token with exactly this message. Other 401s — wrong password on a
@@ -82,8 +61,7 @@ apiClient.interceptors.response.use(
         return Promise.reject(error);
       }
     }
-    // No refresh token (a session from before refresh tokens existed), the
-    // server refused it, or a fresh token was rejected too: the session is over.
+    // No sign-in cookie, the server refused it, or a fresh token was rejected too: the session is over.
     useAuthStore.getState().logout();
     return Promise.reject(error);
   }

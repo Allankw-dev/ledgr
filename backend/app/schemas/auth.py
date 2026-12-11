@@ -73,7 +73,8 @@ class ForgotPasswordResponse(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=20, max_length=200)
+    # None (an empty JSON object) means "use the HttpOnly cookie" — see core/session_cookie.py.
+    refresh_token: str | None = Field(default=None, min_length=20, max_length=200)
 
 
 class EmailChangeRequest(BaseModel):

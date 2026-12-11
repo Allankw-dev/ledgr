@@ -1,6 +1,37 @@
 # Design: move sign-in tokens out of localStorage
 
-Status: **proposal, no code written.** Needs the owner's approval of the open decisions at the end.
+Status: **steps 1 to 3 built (December 2026); step 4 (remove the fallback) is due about 30 days after release.**
+
+## What was built
+- **Decision 1: option A, Vercel rewrite, narrowed to `/api/auth/*` only.** Every token is issued, rotated and
+  revoked under `/api/auth`, so only those requests go through Vercel (`frontend/vercel.json`). Every other call
+  still goes straight to the API with the Authorization header, so uploads, the AI assistant and long requests never
+  meet Vercel's proxy limits (120 s timeout, ~4.5 MB bodies). Locally the Vite dev server proxies the same path.
+- **Decision 2:** protected screens show "Signing you in…" while the page-load refresh runs. A browser that has
+  never signed in makes no refresh call at all.
+- **Decision 3:** no staging environment exists, so the browser check (Chrome and Safari) is done on production
+  right after deploy, with the old body-token flow still in place as the fallback.
+- Backend: `app/core/session_cookie.py`; tests in `tests/test_session_cookie.py`. The cookie is `ledgr_rt`,
+  HttpOnly, SameSite=Strict, Path=/api/auth, Secure on any production-like server.
+- Frontend: `src/api/session.ts` (page-load refresh, shared refresh, one-time move of an old localStorage token),
+  `src/store/authStore.ts` (token in memory; only display details in `ledgr-user`), BroadcastChannel
+  `ledgr-session` between tabs; tests in `src/__tests__/session.test.ts`.
+- Verified end to end with the real backend behind the Vite proxy: sign-in sets the cookie and returns no refresh
+  token in the body; refresh works with the cookie alone; the same cookie with a foreign Origin gets 403; sign-out
+  clears the cookie and the old cookie is then refused; a request without the header (an old tab) still gets the
+  body token.
+
+## Before and after deploying
+- `FORWARDED_ALLOW_IPS` on Render must be `*`. Through Vercel, the visitor's IP arrives as the left-most
+  `X-Forwarded-For` entry (Vercel overwrites the header, so it can't be spoofed through Vercel). With the default
+  `127.0.0.1` every sign-in would count against Vercel's address in one shared rate-limit bucket.
+- `CORS_ORIGINS` must contain the site (it already does): the API checks the Origin of every cookie request against it.
+- If the API ever moves off `ledgr-ek9e.onrender.com`, change the rewrite in `frontend/vercel.json`.
+- After deploying, in Chrome and in Safari: sign in, reload (you should stay signed in), wait 15+ minutes and click
+  around (silent refresh), sign out, reload (you should stay signed out). DevTools > Application > Cookies should show
+  `ledgr_rt` as HttpOnly, and Local Storage should hold no token.
+
+## Original proposal
 
 ## Problem
 `frontend/src/store/authStore.ts` persists the access token and the refresh token in `localStorage` (key `ledgr-auth`). Any script that runs on the page (an XSS bug, a compromised npm package) can read both, and the refresh token is valid for up to 30 days idle or 90 days absolute. The Report-Only CSP in `vercel.json` helps but does not make this safe.

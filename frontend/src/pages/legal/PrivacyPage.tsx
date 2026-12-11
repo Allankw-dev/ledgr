@@ -83,7 +83,7 @@ export function PrivacyPage() {
       </UL>
 
       <H2>10. Cookies and similar storage</H2>
-      <P>Ledgr does not set cookies and has no advertising trackers. Its only analytics are the anonymous, cookie-free page counts described in section 2. See the <Link className="underline" to="/cookies">Cookie Policy</Link>.</P>
+      <P>Ledgr sets one strictly necessary cookie, which keeps you signed in, and has no advertising trackers. Its only analytics are the anonymous, cookie-free page counts described in section 2. See the <Link className="underline" to="/cookies">Cookie Policy</Link>.</P>
 
       <H2>11. Changes to this policy</H2>
       <P>If we change this policy in a way that matters, we will update the date above and, for significant changes, tell you in the app or by email.</P>

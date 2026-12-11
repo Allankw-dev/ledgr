@@ -10,7 +10,7 @@ from webauthn.helpers.structs import (
     PublicKeyCredentialDescriptor,
 )
 from webauthn.helpers.exceptions import InvalidRegistrationResponse, InvalidAuthenticationResponse
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -216,7 +216,9 @@ def login_options(request: Request, db: Session = Depends(get_system_db)):
 
 @router.post("/login/verify", response_model=TokenResponse)
 @limiter.limit("15/minute")
-def login_verify(request: Request, data: WebAuthnLoginVerifyRequest, db: Session = Depends(get_system_db)):
+def login_verify(
+    request: Request, response: Response, data: WebAuthnLoginVerifyRequest, db: Session = Depends(get_system_db)
+):
     consumed = _consume_challenge(db, data.challenge_id, "authentication")
 
     raw_credential_id = data.credential.get("id")
@@ -256,4 +258,4 @@ def login_verify(request: Request, data: WebAuthnLoginVerifyRequest, db: Session
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
 
-    return _build_token_response(db, user)
+    return _build_token_response(db, user, request=request, response=response)
