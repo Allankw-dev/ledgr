@@ -67,6 +67,23 @@ apiClient.interceptors.response.use(
   }
 );
 
+// GET that sends the ETag from the last answer and resolves to null when the server says nothing changed (304).
+// Polled chat threads use it, so an idle chat costs a header exchange instead of a full download and re-render.
+export async function getIfChanged<T>(url: string, etag: string | null): Promise<{ data: T; etag: string | null } | null> {
+  const res = await apiClient.get<T>(url, {
+    headers: etag ? { 'If-None-Match': etag } : undefined,
+    validateStatus: (status) => (status >= 200 && status < 300) || status === 304,
+  });
+  if (res.status === 304) return null;
+  const tag = res.headers['etag'];
+  return { data: res.data, etag: typeof tag === 'string' ? tag : null };
+}
+
+// True when the server says the thing is gone for good (404), so retrying cannot help.
+export function isNotFound(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 404;
+}
+
 // Extracts a human-readable error message from any error thrown during
 // an API call (axios errors, native errors, or unknown values).
 export function getErrorMessage(error: unknown, fallback = 'An unexpected error occurred'): string {

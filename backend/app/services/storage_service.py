@@ -93,7 +93,20 @@ def clean_filename(name: str) -> str:
     return (base or "file")[:120]
 
 
+STORAGE_OFF_MESSAGE = (
+    "File sharing isn't set up on this server yet, so nothing was sent. Please tell the school's administrator."
+)
+GONE_MESSAGE = "This file is no longer available."
+
+
+def ensure_storage_available() -> None:
+    """Refuse an upload up front when there is nowhere durable to keep it (see Settings.file_storage_backend)."""
+    if settings.file_storage_backend == "none":
+        raise HTTPException(503, STORAGE_OFF_MESSAGE)
+
+
 def validate_upload(filename: str | None, content: bytes) -> ValidatedUpload:
+    ensure_storage_available()
     max_bytes = settings.max_upload_mb * 1024 * 1024
     if len(content) == 0:
         raise HTTPException(400, "That file is empty")
@@ -129,6 +142,7 @@ def _local_path(key: str) -> Path:
 
 
 def store_file(school_id: str, class_id: str, upload: ValidatedUpload) -> str:
+    ensure_storage_available()
     key = _new_key(school_id, class_id, upload.filename)
     if _use_supabase():
         url = f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{settings.supabase_storage_bucket}/{key}"
@@ -193,6 +207,8 @@ def signed_download_url(key: str, name: str, mime: str) -> str:
                 },
                 timeout=10,
             )
+            if resp.status_code in (400, 404) and "not found" in resp.text.lower():
+                raise HTTPException(404, GONE_MESSAGE)
             resp.raise_for_status()
             signed = resp.json()["signedURL"]
         except (httpx.HTTPError, KeyError, ValueError):
@@ -202,13 +218,14 @@ def signed_download_url(key: str, name: str, mime: str) -> str:
         if mime not in IMAGE_MIMES:
             full += ("&" if "?" in full else "?") + "download=" + quote(name)
         return full
+    read_local_file(key)  # 404 now, rather than a link that can only fail
     return f"/api/attachments/download?token={_download_token(key, name, mime)}"
 
 
 def read_local_file(key: str) -> Path:
     path = _local_path(key)
     if not path.is_file():
-        raise HTTPException(404, "File not found")
+        raise HTTPException(404, GONE_MESSAGE)
     return path
 
 
@@ -227,6 +244,7 @@ def _supabase_object_url(key: str) -> str:
 
 
 def put_object(key: str, content: bytes) -> None:
+    ensure_storage_available()
     if _use_supabase():
         try:
             resp = httpx.post(
@@ -254,8 +272,8 @@ def get_object(key: str) -> bytes:
         except httpx.HTTPError:
             logger.exception("Supabase Storage download failed")
             raise HTTPException(503, "File storage is unavailable right now. Please try again.")
-        if resp.status_code == 404:
-            raise HTTPException(404, "File not found")
+        if resp.status_code == 404 or (resp.status_code == 400 and "not found" in resp.text.lower()):
+            raise HTTPException(404, GONE_MESSAGE)
         if resp.status_code >= 300:
             raise HTTPException(503, "File storage is unavailable right now. Please try again.")
         return resp.content

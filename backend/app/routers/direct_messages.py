@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
 from app.core.database import get_db
+from app.core import etag
 from app.core.deps import get_current_user, get_school_scope, require_roles, CurrentUser
 from app.core.message_crypto import encrypt_text, decrypt_text, encrypt_bytes, decrypt_bytes, DecryptionError
 from app.core.rate_limit import limiter
@@ -371,6 +372,8 @@ def _message_out(msg: DirectMessage, viewer_id: str) -> DirectMessageOut:
 @router.get("/conversations/{conversation_id}/messages", response_model=list[DirectMessageOut])
 def get_messages(
     conversation_id: str,
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     _school_id: str = Depends(get_school_scope),
@@ -378,16 +381,8 @@ def get_messages(
     _require_chat_role(user)
     conv = _get_conversation(db, user, conversation_id)
 
-    rows = db.execute(
-        select(DirectMessage)
-        .where(DirectMessage.conversation_id == conv.id)
-        .order_by(DirectMessage.created_at.desc())
-        .limit(MESSAGE_WINDOW)
-    ).scalars().all()
-    rows.reverse()
-    result = [_message_out(m, user.user_id) for m in rows]
-
-    # Opening the conversation = reading it (and it obviously reached this device).
+    # Opening the conversation = reading it (and it obviously reached this device). Doing it first changes nothing
+    # in this answer (a message's tick is only shown to its sender), and lets the version below include it.
     db.execute(
         update(DirectMessage)
         .where(
@@ -398,7 +393,31 @@ def get_messages(
         .values(read_at=func.clock_timestamp(), delivered_at=func.coalesce(DirectMessage.delivered_at, func.clock_timestamp()))
     )
     db.commit()
-    return result
+
+    # Everything the answer depends on lives on the message rows: which ones exist, and when each was read,
+    # delivered or deleted. One aggregate decides whether anything changed, before decrypting up to
+    # MESSAGE_WINDOW messages. Counts as well as maxima, so a change that does not move a maximum still shows.
+    version = db.execute(
+        select(
+            func.count(), func.max(DirectMessage.created_at),
+            func.count(DirectMessage.read_at), func.max(DirectMessage.read_at),
+            func.count(DirectMessage.delivered_at), func.max(DirectMessage.delivered_at),
+            func.count(DirectMessage.deleted_at), func.max(DirectMessage.deleted_at),
+        ).where(DirectMessage.conversation_id == conv.id)
+    ).one()
+    tag = etag.make_etag("dm", user.user_id, conv.id, MESSAGE_WINDOW, *version)
+    if etag.matches(request, tag):
+        return etag.not_modified(tag)
+
+    rows = db.execute(
+        select(DirectMessage)
+        .where(DirectMessage.conversation_id == conv.id)
+        .order_by(DirectMessage.created_at.desc())
+        .limit(MESSAGE_WINDOW)
+    ).scalars().all()
+    rows.reverse()
+    response.headers["ETag"] = tag
+    return [_message_out(m, user.user_id) for m in rows]
 
 
 @router.post("/conversations/{conversation_id}/messages", response_model=DirectMessageOut, status_code=201)

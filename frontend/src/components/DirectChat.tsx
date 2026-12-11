@@ -10,19 +10,21 @@ import {
   listDirectContacts,
   listDirectConversations,
   listDirectMessages,
+  pollDirectMessages,
   reportConversation,
   sendDirectFile,
   sendDirectMessage,
   startDirectConversation,
   unblockUser,
 } from '../api/direct';
-import { getErrorMessage } from '../api/client';
+import { getErrorMessage, isNotFound } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { usePolling } from '../hooks/usePolling';
 import { MessageTicks } from './MessageTicks';
 import type { ChatAttachment, DirectContact, DirectConversation, DirectMessage, ReportCategory } from '../types';
 
 const POLL_THREAD_MS = 4000;
+const POLL_THREAD_QUIET_MS = 12000; // a thread with nothing new is asked less often, up to this
 const POLL_LIST_MS = 15000;
 
 const NAME_COLORS = ['#39FF88', '#3FD9FF', '#B39DFF', '#FFC24B', '#FF8A5C', '#FF7AB6', '#7CE8C0', '#6FB1FF'];
@@ -84,9 +86,10 @@ function formatBytes(n: number) {
 // (there is no shareable link to a private-chat file). Cached so polling doesn't refetch.
 const blobCache = new Map<string, string>();
 
-function DirectAttachment({ conversationId, messageId, attachment }: { conversationId: string; messageId: string; attachment: ChatAttachment }) {
+export function DirectAttachment({ conversationId, messageId, attachment }: { conversationId: string; messageId: string; attachment: ChatAttachment }) {
   const [url, setUrl] = useState<string | null>(() => blobCache.get(messageId) ?? null);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false);
 
   const load = useCallback(async (): Promise<string | null> => {
     const cached = blobCache.get(messageId);
@@ -98,15 +101,16 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
       setUrl(u);
       setFailed(false);
       return u;
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      if (isNotFound(e)) setGone(true);
+      else setFailed(true);
       return null;
     }
   }, [conversationId, messageId]);
 
   useEffect(() => {
-    if (attachment.is_image && !url && !failed) void load();
-  }, [attachment.is_image, url, failed, load]);
+    if (attachment.is_image && !url && !failed && !gone) void load();
+  }, [attachment.is_image, url, failed, gone, load]);
 
   if (attachment.is_image) {
     return (
@@ -117,7 +121,9 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
           </a>
         ) : (
           <div className="w-52 h-36 rounded-md bg-ink-800 flex items-center justify-center text-ink-400 text-xs">
-            {failed ? (
+            {gone ? (
+              <span>This file is no longer available</span>
+            ) : failed ? (
               <button onClick={() => void load()} className="underline">
                 Couldn’t load — tap to retry
               </button>
@@ -133,6 +139,7 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
   return (
     <button
       type="button"
+      disabled={gone}
       onClick={async () => {
         const u = await load();
         if (!u) return;
@@ -148,7 +155,7 @@ function DirectAttachment({ conversationId, messageId, attachment }: { conversat
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm text-ink-900 truncate">{attachment.name}</span>
-        <span className="block text-[11px] text-ink-400">{failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</span>
+        <span className="block text-[11px] text-ink-400">{gone ? 'No longer available' : failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</span>
       </span>
       <Download className="w-4 h-4 text-ink-600 shrink-0" strokeWidth={2} />
     </button>
@@ -192,6 +199,7 @@ export function DirectChat() {
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastSig = useRef('');
+  const lastTag = useRef<string | null>(null);
   const isTeacher = user?.role === 'TEACHER';
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
 
@@ -227,14 +235,17 @@ export function DirectChat() {
 
   const signature = (list: DirectMessage[]) => list.map((m) => `${m.id}:${m.status ?? ''}:${m.deleted ? 'd' : ''}`).join('|');
 
+  // Resolves to false when nothing changed, so the poll can slow down on a quiet chat.
   const refreshThread = useCallback(async () => {
     if (!selectedId) return;
-    const data = await listDirectMessages(selectedId);
-    const sig = signature(data);
-    if (sig !== lastSig.current) {
-      lastSig.current = sig;
-      setMessages(data);
-    }
+    const res = await pollDirectMessages(selectedId, lastTag.current);
+    if (!res) return false; // 304: nothing changed since the last answer
+    lastTag.current = res.etag;
+    const sig = signature(res.data);
+    if (sig === lastSig.current) return false;
+    lastSig.current = sig;
+    setMessages(res.data);
+    return true;
   }, [selectedId]);
 
   useEffect(() => {
@@ -246,6 +257,7 @@ export function DirectChat() {
     setHeaderMenu(false);
     setBubbleMenu(null);
     lastSig.current = '';
+    lastTag.current = null;
     stick.current = true;
     listDirectMessages(selectedId)
       .then((data) => {
@@ -260,7 +272,7 @@ export function DirectChat() {
 
   // While a chat is open it refreshes every few seconds (paused in hidden tabs) — that is also
   // what turns the other person's ticks blue.
-  usePolling(refreshThread, POLL_THREAD_MS, !!selectedId);
+  const wakeThread = usePolling(refreshThread, POLL_THREAD_MS, !!selectedId, { maxIntervalMs: POLL_THREAD_QUIET_MS });
 
   useEffect(() => {
     const el = listRef.current;
@@ -389,6 +401,7 @@ export function DirectChat() {
         lastSig.current = signature(next);
         return next;
       });
+      wakeThread(); // a reply is likely now: back to full speed
       setInput('');
       setPendingFile(null);
       setConversations((prev) =>

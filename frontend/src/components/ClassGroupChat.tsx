@@ -5,12 +5,14 @@ import { AtSign, ChevronDown, Download, FileText, Image as ImageIcon, Paperclip,
 import {
   listClassGroups,
   listClassGroupMessages,
+  pollClassGroupMessages,
   listClassGroupMembers,
   sendClassGroupMessage,
   sendClassGroupFile,
   getAttachmentUrl,
   getMessageReceipts,
 } from '../api/classGroups';
+import { isNotFound } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { usePolling } from '../hooks/usePolling';
 import { MessageTicks } from './MessageTicks';
@@ -25,6 +27,7 @@ import type {
 
 const MAX_FILE_MB = 10;
 const POLL_THREAD_MS = 4000;
+const POLL_THREAD_QUIET_MS = 12000; // a thread with nothing new is asked less often, up to this
 const POLL_GROUPS_MS = 15000;
 
 const roleLabel: Record<string, string> = {
@@ -101,12 +104,13 @@ function renderBody(body: string, names: string[]) {
 // Short-lived signed links, cached so a 4-second poll doesn't re-request (and re-flash) every image.
 const urlCache = new Map<string, { exp: number; data: AttachmentUrl }>();
 
-function AttachmentView({ classId, messageId, attachment }: { classId: string; messageId: string; attachment: ChatAttachment }) {
+export function AttachmentView({ classId, messageId, attachment }: { classId: string; messageId: string; attachment: ChatAttachment }) {
   const [data, setData] = useState<AttachmentUrl | null>(() => {
     const hit = urlCache.get(messageId);
     return hit && hit.exp > Date.now() ? hit.data : null;
   });
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -114,14 +118,15 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
       urlCache.set(messageId, { exp: Date.now() + (d.expires_in - 60) * 1000, data: d });
       setData(d);
       setFailed(false);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      if (isNotFound(e)) setGone(true);
+      else setFailed(true);
     }
   }, [classId, messageId]);
 
   useEffect(() => {
-    if (!data) void load();
-  }, [data, load]);
+    if (!data && !gone && !failed) void load();
+  }, [data, gone, failed, load]);
 
   if (attachment.is_image) {
     return (
@@ -139,6 +144,16 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
               className="rounded-md max-h-64 max-w-full object-cover"
             />
           </a>
+        ) : gone || failed ? (
+          <div className="w-52 h-36 rounded-md bg-ink-800 flex items-center justify-center text-ink-400 text-xs">
+            {gone ? (
+              <span>This file is no longer available</span>
+            ) : (
+              <button onClick={() => void load()} className="underline">
+                Could not load — tap to retry
+              </button>
+            )}
+          </div>
         ) : (
           <div className="w-52 h-36 rounded-md bg-ink-800 animate-pulse flex items-center justify-center text-ink-400">
             <ImageIcon className="w-6 h-6" strokeWidth={1.5} />
@@ -157,7 +172,7 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
       onClick={(e) => {
         if (!data) {
           e.preventDefault();
-          void load();
+          if (!gone) void load();
         }
       }}
       className="flex items-center gap-3 rounded-md bg-black/25 border border-ink-200 px-3 py-2.5 mb-1.5 hover:bg-black/40 transition-colors"
@@ -167,7 +182,7 @@ function AttachmentView({ classId, messageId, attachment }: { classId: string; m
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-ink-900 truncate">{attachment.name}</p>
-        <p className="text-[11px] text-ink-400">{failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</p>
+        <p className="text-[11px] text-ink-400">{gone ? 'No longer available' : failed ? 'Could not load — tap to retry' : formatBytes(attachment.size)}</p>
       </div>
       <Download className="w-4 h-4 text-ink-600 shrink-0" strokeWidth={2} />
     </a>
@@ -209,6 +224,7 @@ export function ClassGroupChat() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const stickToBottom = useRef(true);
   const lastSig = useRef('');
+  const lastTag = useRef<string | null>(null);
   const canMentionAll = user?.role !== 'PARENT';
 
   // ---------- groups ----------
@@ -238,15 +254,18 @@ export function ClassGroupChat() {
   const signature = (list: ClassGroupMessage[]) =>
     list.map((m) => `${m.id}:${m.status ?? ''}:${m.delivered_count ?? ''}:${m.read_count ?? ''}`).join('|');
 
+  // Resolves to false when nothing changed, so the poll can slow down on a quiet thread.
   const refreshThread = useCallback(async () => {
     if (!selectedClassId) return;
-    const data = await listClassGroupMessages(selectedClassId);
-    const sig = signature(data);
-    if (sig !== lastSig.current) {
-      lastSig.current = sig;
-      setMessages(data);
-      if (!stickToBottom.current) setShowJump(true);
-    }
+    const res = await pollClassGroupMessages(selectedClassId, lastTag.current);
+    if (!res) return false; // 304: nothing changed since the last answer
+    lastTag.current = res.etag;
+    const sig = signature(res.data);
+    if (sig === lastSig.current) return false;
+    lastSig.current = sig;
+    setMessages(res.data);
+    if (!stickToBottom.current) setShowJump(true);
+    return true;
   }, [selectedClassId]);
 
   useEffect(() => {
@@ -254,6 +273,7 @@ export function ClassGroupChat() {
     setLoadingMessages(true);
     setMessages([]);
     lastSig.current = '';
+    lastTag.current = null;
     stickToBottom.current = true;
     setShowJump(false);
     mentionMap.current = new Map();
@@ -273,7 +293,7 @@ export function ClassGroupChat() {
 
   // While the chat is open, refresh it every few seconds (paused in hidden tabs) — this is
   // also what turns senders' ticks blue when you're looking at their message.
-  usePolling(refreshThread, POLL_THREAD_MS, !!selectedClassId);
+  const wakeThread = usePolling(refreshThread, POLL_THREAD_MS, !!selectedClassId, { maxIntervalMs: POLL_THREAD_QUIET_MS });
 
   useEffect(() => {
     const el = listRef.current;
@@ -384,6 +404,7 @@ export function ClassGroupChat() {
         lastSig.current = signature(next);
         return next;
       });
+      wakeThread(); // a reply is likely now: back to full speed
       setInput('');
       setPendingFile(null);
       mentionMap.current = new Map();

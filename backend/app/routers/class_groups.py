@@ -1,12 +1,14 @@
 import uuid
 from datetime import datetime, timezone, timedelta
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import and_, select, func, or_, case, literal_column
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core import etag
 from app.core.deps import get_current_user, get_school_scope, CurrentUser
 from app.core.rate_limit import limiter
 from app.schemas.class_group import (
@@ -89,9 +91,18 @@ def _mark_class_group_read(db: Session, user_id: str, class_id: str) -> None:
         last_read_at=func.clock_timestamp(),
         last_delivered_at=func.clock_timestamp(),
     )
+    # Only move the marker when there is a message newer than it. Ticks and unread counts only ever compare it
+    # with messages' created_at, so leaving it alone otherwise changes nothing anyone sees, and saves a write on
+    # every poll of an open chat.
+    newest = select(func.max(ClassGroupMessage.created_at)).where(ClassGroupMessage.class_id == class_id).scalar_subquery()
     stmt = stmt.on_conflict_do_update(
         index_elements=["user_id", "class_id"],
         set_={"last_read_at": func.clock_timestamp(), "last_delivered_at": func.clock_timestamp()},
+        where=or_(
+            ClassGroupReadState.last_read_at.is_(None),
+            ClassGroupReadState.last_delivered_at.is_(None),
+            ClassGroupReadState.last_read_at < newest,
+        ),
     )
     db.execute(stmt)
     db.commit()
@@ -422,6 +433,8 @@ def _serialize_messages(
 @router.get("/{class_id}/messages", response_model=list[ClassGroupMessageResponse])
 def list_class_group_messages(
     class_id: str,
+    request: Request,
+    response: Response,
     school_id: str = Depends(get_school_scope),
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
@@ -451,6 +464,12 @@ def list_class_group_messages(
     )
     _mark_class_group_read(db, user.user_id, class_id)
 
+    # The answer also depends on member names and the children they are linked to, so the version is the answer
+    # itself: it can never go stale. A match still saves the download and the re-render in every open chat.
+    tag = etag.make_etag("cg", user.user_id, jsonable_encoder(result))
+    if etag.matches(request, tag):
+        return etag.not_modified(tag)
+    response.headers["ETag"] = tag
     return result
 
 
