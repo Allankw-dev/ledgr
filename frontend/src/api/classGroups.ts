@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { apiClient, getIfChanged } from './client';
 import type {
   ClassGroupSummary,
   ClassGroupMessage,
@@ -15,6 +15,10 @@ export async function listClassGroups(): Promise<ClassGroupSummary[]> {
 export async function listClassGroupMessages(classId: string): Promise<ClassGroupMessage[]> {
   const { data } = await apiClient.get<ClassGroupMessage[]>(`/api/class-groups/${classId}/messages`);
   return data;
+}
+
+export function pollClassGroupMessages(classId: string, etag: string | null) {
+  return getIfChanged<ClassGroupMessage[]>(`/api/class-groups/${classId}/messages`, etag);
 }
 
 export async function listClassGroupMembers(classId: string): Promise<GroupMember[]> {

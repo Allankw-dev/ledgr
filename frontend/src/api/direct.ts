@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { apiClient, getIfChanged } from './client';
 import type {
   ChatReportDetail,
   ChatReportSummary,
@@ -29,6 +29,10 @@ export async function startDirectConversation(userId: string): Promise<DirectCon
 export async function listDirectMessages(conversationId: string): Promise<DirectMessage[]> {
   const { data } = await apiClient.get<DirectMessage[]>(`/api/direct/conversations/${conversationId}/messages`);
   return data;
+}
+
+export function pollDirectMessages(conversationId: string, etag: string | null) {
+  return getIfChanged<DirectMessage[]>(`/api/direct/conversations/${conversationId}/messages`, etag);
 }
 
 export async function sendDirectMessage(conversationId: string, body: string): Promise<DirectMessage> {

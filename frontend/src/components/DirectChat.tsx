@@ -10,6 +10,7 @@ import {
   listDirectContacts,
   listDirectConversations,
   listDirectMessages,
+  pollDirectMessages,
   reportConversation,
   sendDirectFile,
   sendDirectMessage,
@@ -23,6 +24,7 @@ import { MessageTicks } from './MessageTicks';
 import type { ChatAttachment, DirectContact, DirectConversation, DirectMessage, ReportCategory } from '../types';
 
 const POLL_THREAD_MS = 4000;
+const POLL_THREAD_QUIET_MS = 12000; // a thread with nothing new is asked less often, up to this
 const POLL_LIST_MS = 15000;
 
 const NAME_COLORS = ['#39FF88', '#3FD9FF', '#B39DFF', '#FFC24B', '#FF8A5C', '#FF7AB6', '#7CE8C0', '#6FB1FF'];
@@ -197,6 +199,7 @@ export function DirectChat() {
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastSig = useRef('');
+  const lastTag = useRef<string | null>(null);
   const isTeacher = user?.role === 'TEACHER';
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
 
@@ -232,14 +235,17 @@ export function DirectChat() {
 
   const signature = (list: DirectMessage[]) => list.map((m) => `${m.id}:${m.status ?? ''}:${m.deleted ? 'd' : ''}`).join('|');
 
+  // Resolves to false when nothing changed, so the poll can slow down on a quiet chat.
   const refreshThread = useCallback(async () => {
     if (!selectedId) return;
-    const data = await listDirectMessages(selectedId);
-    const sig = signature(data);
-    if (sig !== lastSig.current) {
-      lastSig.current = sig;
-      setMessages(data);
-    }
+    const res = await pollDirectMessages(selectedId, lastTag.current);
+    if (!res) return false; // 304: nothing changed since the last answer
+    lastTag.current = res.etag;
+    const sig = signature(res.data);
+    if (sig === lastSig.current) return false;
+    lastSig.current = sig;
+    setMessages(res.data);
+    return true;
   }, [selectedId]);
 
   useEffect(() => {
@@ -251,6 +257,7 @@ export function DirectChat() {
     setHeaderMenu(false);
     setBubbleMenu(null);
     lastSig.current = '';
+    lastTag.current = null;
     stick.current = true;
     listDirectMessages(selectedId)
       .then((data) => {
@@ -265,7 +272,7 @@ export function DirectChat() {
 
   // While a chat is open it refreshes every few seconds (paused in hidden tabs) — that is also
   // what turns the other person's ticks blue.
-  usePolling(refreshThread, POLL_THREAD_MS, !!selectedId);
+  const wakeThread = usePolling(refreshThread, POLL_THREAD_MS, !!selectedId, { maxIntervalMs: POLL_THREAD_QUIET_MS });
 
   useEffect(() => {
     const el = listRef.current;
@@ -394,6 +401,7 @@ export function DirectChat() {
         lastSig.current = signature(next);
         return next;
       });
+      wakeThread(); // a reply is likely now: back to full speed
       setInput('');
       setPendingFile(null);
       setConversations((prev) =>

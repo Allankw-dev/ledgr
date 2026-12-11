@@ -5,6 +5,7 @@ import { AtSign, ChevronDown, Download, FileText, Image as ImageIcon, Paperclip,
 import {
   listClassGroups,
   listClassGroupMessages,
+  pollClassGroupMessages,
   listClassGroupMembers,
   sendClassGroupMessage,
   sendClassGroupFile,
@@ -26,6 +27,7 @@ import type {
 
 const MAX_FILE_MB = 10;
 const POLL_THREAD_MS = 4000;
+const POLL_THREAD_QUIET_MS = 12000; // a thread with nothing new is asked less often, up to this
 const POLL_GROUPS_MS = 15000;
 
 const roleLabel: Record<string, string> = {
@@ -222,6 +224,7 @@ export function ClassGroupChat() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const stickToBottom = useRef(true);
   const lastSig = useRef('');
+  const lastTag = useRef<string | null>(null);
   const canMentionAll = user?.role !== 'PARENT';
 
   // ---------- groups ----------
@@ -251,15 +254,18 @@ export function ClassGroupChat() {
   const signature = (list: ClassGroupMessage[]) =>
     list.map((m) => `${m.id}:${m.status ?? ''}:${m.delivered_count ?? ''}:${m.read_count ?? ''}`).join('|');
 
+  // Resolves to false when nothing changed, so the poll can slow down on a quiet thread.
   const refreshThread = useCallback(async () => {
     if (!selectedClassId) return;
-    const data = await listClassGroupMessages(selectedClassId);
-    const sig = signature(data);
-    if (sig !== lastSig.current) {
-      lastSig.current = sig;
-      setMessages(data);
-      if (!stickToBottom.current) setShowJump(true);
-    }
+    const res = await pollClassGroupMessages(selectedClassId, lastTag.current);
+    if (!res) return false; // 304: nothing changed since the last answer
+    lastTag.current = res.etag;
+    const sig = signature(res.data);
+    if (sig === lastSig.current) return false;
+    lastSig.current = sig;
+    setMessages(res.data);
+    if (!stickToBottom.current) setShowJump(true);
+    return true;
   }, [selectedClassId]);
 
   useEffect(() => {
@@ -267,6 +273,7 @@ export function ClassGroupChat() {
     setLoadingMessages(true);
     setMessages([]);
     lastSig.current = '';
+    lastTag.current = null;
     stickToBottom.current = true;
     setShowJump(false);
     mentionMap.current = new Map();
@@ -286,7 +293,7 @@ export function ClassGroupChat() {
 
   // While the chat is open, refresh it every few seconds (paused in hidden tabs) — this is
   // also what turns senders' ticks blue when you're looking at their message.
-  usePolling(refreshThread, POLL_THREAD_MS, !!selectedClassId);
+  const wakeThread = usePolling(refreshThread, POLL_THREAD_MS, !!selectedClassId, { maxIntervalMs: POLL_THREAD_QUIET_MS });
 
   useEffect(() => {
     const el = listRef.current;
@@ -397,6 +404,7 @@ export function ClassGroupChat() {
         lastSig.current = signature(next);
         return next;
       });
+      wakeThread(); // a reply is likely now: back to full speed
       setInput('');
       setPendingFile(null);
       mentionMap.current = new Map();

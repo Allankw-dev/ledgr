@@ -198,7 +198,9 @@ app.add_middleware(
     allow_credentials=False,
     # Only what the frontend actually sends (see frontend/src/api). Anything else is refused at preflight.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID", "If-None-Match"],
+    # Polled chat threads answer 304 when unchanged; the browser only lets the app read the ETag if it is exposed.
+    expose_headers=["ETag"],
     max_age=600,
 )
 # Added last = outermost: sees every request, including CORS preflights.
