@@ -154,6 +154,7 @@ export function MessagePanel() {
               value={input}
               onChange={(e) => handleInputChange(e.target.value)}
               placeholder="Type a message…"
+              aria-label="Message"
               className="flex-1 px-3.5 py-2 rounded-md border border-ink-200 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20"
               disabled={sending}
             />

@@ -7,7 +7,18 @@
 // misleading in a finance app, so that's a deliberate exclusion, not an
 // oversight.
 
-const CACHE_NAME = 'ledgr-shell-v1';
+// v2: v1 kept every page address it was opened at (password-reset and email-confirmation links included, with
+// their one-time token) and every file of every deploy. Activating v2 deletes it.
+const CACHE_NAME = 'ledgr-shell-v2';
+
+// Every deploy brings new file names, so without a cap the cache on a parent's phone only ever grows. One deploy
+// of the app is about 60 files and a person only fetches the ones they use; past this many the oldest go first
+// (a cache lists its entries in the order they were added).
+const MAX_ENTRIES = 120;
+
+// Every page of the app is the same index.html, so the shell is stored once under '/', never under the address it
+// was opened at (which can hold a one-time token).
+const SHELL = '/';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -21,6 +32,18 @@ self.addEventListener('activate', (event) => {
   );
   self.clients.claim();
 });
+
+async function trim(cache) {
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ENTRIES)).map((key) => cache.delete(key)));
+}
+
+// Only a real file is worth keeping: not an error, not a redirect, and not the app's HTML page standing in for a
+// script that no longer exists (an old page asking for a file the last deploy removed).
+function isCacheableAsset(response) {
+  if (!response || !response.ok || response.type !== 'basic') return false;
+  return !(response.headers.get('content-type') || '').includes('text/html');
+}
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
@@ -38,11 +61,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(SHELL, copy)));
+          }
           return response;
         })
-        .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
+        .catch(() => caches.match(SHELL).then((cached) => cached || Response.error()))
     );
     return;
   }
@@ -53,8 +78,15 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        if (isCacheableAsset(response)) {
+          const copy = response.clone();
+          event.waitUntil(
+            caches.open(CACHE_NAME).then(async (cache) => {
+              await cache.put(event.request, copy);
+              await trim(cache);
+            })
+          );
+        }
         return response;
       });
     })

@@ -16,6 +16,7 @@ import { isNotFound } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { usePolling } from '../hooks/usePolling';
 import { MessageTicks } from './MessageTicks';
+import { SheetDialog } from './ui/SheetDialog';
 import type {
   AttachmentUrl,
   ChatAttachment,
@@ -767,6 +768,7 @@ export function ClassGroupChat() {
               onClick={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)}
               onKeyDown={onKeyDown}
               placeholder={selectedClassId ? 'Type a message… use @ to mention someone' : 'Select a group first'}
+              aria-label="Message to the group"
               disabled={!selectedClassId || sending}
               className="flex-1 min-w-0 resize-none px-4 py-2.5 rounded-2xl border border-ink-200 text-base sm:text-sm bg-ink-100 text-ink-900 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/30 max-h-[120px]"
             />
@@ -785,14 +787,7 @@ export function ClassGroupChat() {
 
       {/* Message info */}
       {infoFor && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-ink-950/60" onClick={() => setInfoFor(null)}>
-          <div className="w-full max-w-sm rounded-xl border border-ink-200 bg-panel shadow-2xl max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-ink-200">
-              <p className="text-sm font-medium text-ink-900">Message info</p>
-              <button onClick={() => setInfoFor(null)} aria-label="Close" className="text-ink-400 hover:text-ink-900">
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
-            </div>
+        <SheetDialog title="Message info" onClose={() => setInfoFor(null)} panelClassName="w-full max-w-sm rounded-xl border border-ink-200 bg-panel shadow-2xl max-h-[80vh] flex flex-col">
             <div className="overflow-y-auto p-2">
               {receipts === null ? (
                 <p className="text-xs text-ink-600 p-4">Loading…</p>
@@ -826,8 +821,7 @@ export function ClassGroupChat() {
                 })
               )}
             </div>
-          </div>
-        </div>
+        </SheetDialog>
       )}
     </div>
   );

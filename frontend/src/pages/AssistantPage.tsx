@@ -108,6 +108,7 @@ export function AssistantPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about students, invoices, or collection…"
+            aria-label="Your question"
             className="flex-1 px-4 py-2.5 rounded-md border border-ink-200 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20"
             disabled={loading}
           />

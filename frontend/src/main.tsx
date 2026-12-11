@@ -16,7 +16,11 @@ import '@fontsource/ibm-plex-mono/latin-500.css'
 import '@fontsource/ibm-plex-mono/latin-600.css'
 import App from './App.tsx'
 import { bootstrapSession } from './api/session'
+import { reloadOnStaleChunk } from './lib/staleChunkReload'
 import './index.css'
+
+// A screen whose file a newer deploy removed loads the current version instead of failing.
+reloadOnStaleChunk()
 
 // Get a fresh access token from the sign-in cookie, if this browser has signed in before. Protected screens show
 // "Signing you in…" until this settles.

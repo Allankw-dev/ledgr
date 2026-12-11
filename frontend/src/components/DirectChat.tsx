@@ -21,6 +21,7 @@ import { getErrorMessage, isNotFound } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { usePolling } from '../hooks/usePolling';
 import { MessageTicks } from './MessageTicks';
+import { SheetDialog } from './ui/SheetDialog';
 import type { ChatAttachment, DirectContact, DirectConversation, DirectMessage, ReportCategory } from '../types';
 
 const POLL_THREAD_MS = 4000;
@@ -661,6 +662,7 @@ export function DirectChat() {
                       }}
                       onKeyDown={onKeyDown}
                       placeholder={`Message ${friendlyName(selected.other_name)}…`}
+                      aria-label={`Message ${friendlyName(selected.other_name)}`}
                       disabled={sending}
                       className="flex-1 min-w-0 resize-none px-4 py-2.5 rounded-2xl border border-ink-200 text-base sm:text-sm bg-ink-100 text-ink-900 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/30 max-h-[120px]"
                     />
@@ -693,14 +695,11 @@ export function DirectChat() {
 
       {/* New chat picker */}
       {pickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-ink-950/60" onClick={() => setPickerOpen(false)}>
-          <div className="w-full max-w-md rounded-xl border border-ink-200 bg-panel shadow-2xl max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-ink-200">
-              <p className="text-sm font-medium text-ink-900">{isTeacher ? 'Message a parent' : 'Message a teacher'}</p>
-              <button onClick={() => setPickerOpen(false)} aria-label="Close" className="text-ink-400 hover:text-ink-900">
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
-            </div>
+        <SheetDialog
+          title={isTeacher ? 'Message a parent' : 'Message a teacher'}
+          onClose={() => setPickerOpen(false)}
+          panelClassName="w-full max-w-md rounded-xl border border-ink-200 bg-panel shadow-2xl max-h-[80vh] flex flex-col"
+        >
             <div className="px-4 py-3 border-b border-ink-200">
               <div className="relative">
                 <Search className="w-4 h-4 text-ink-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={2} />
@@ -709,6 +708,7 @@ export function DirectChat() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={isTeacher ? 'Search parents or children…' : 'Search teachers…'}
+                  aria-label={isTeacher ? 'Search parents or children' : 'Search teachers'}
                   className="w-full pl-9 pr-3 py-2 rounded-lg border border-ink-200 bg-ink-100 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/30"
                 />
               </div>
@@ -748,22 +748,20 @@ export function DirectChat() {
                 ))
               )}
             </div>
-          </div>
-        </div>
+        </SheetDialog>
       )}
 
       {/* Report this chat */}
       {reporting && selected && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-ink-950/60" onClick={closeReport}>
-          <div className="w-full max-w-md rounded-xl border border-ink-200 bg-panel shadow-2xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-ink-200">
-              <p className="text-sm font-medium text-ink-900 flex items-center gap-2">
-                <Flag className="w-4 h-4 text-clay-700" strokeWidth={2} /> Report this chat
-              </p>
-              <button onClick={closeReport} aria-label="Close" className="text-ink-400 hover:text-ink-900">
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
-            </div>
+        <SheetDialog
+          title={
+            <>
+              <Flag className="w-4 h-4 text-clay-700" strokeWidth={2} aria-hidden="true" /> Report this chat
+            </>
+          }
+          onClose={closeReport}
+          panelClassName="w-full max-w-md rounded-xl border border-ink-200 bg-panel shadow-2xl max-h-[90vh] flex flex-col"
+        >
             {reportDone ? (
               <div className="p-5 text-center">
                 <p className="text-sm text-ink-900 font-medium">Thank you — the school admin has your report.</p>
@@ -805,6 +803,7 @@ export function DirectChat() {
                   rows={3}
                   maxLength={2000}
                   placeholder="Anything else the school admin should know? (optional)"
+                  aria-label="Anything else the school admin should know (optional)"
                   className="px-3.5 py-2.5 rounded-md border border-ink-200 bg-ink-100 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/30 resize-y"
                 />
                 <p className="text-[11px] text-ink-400">
@@ -813,14 +812,13 @@ export function DirectChat() {
                 {error && <p className="text-xs text-clay-700">{error}</p>}
                 <div className="flex justify-end gap-2">
                   <button onClick={closeReport} className="px-4 py-2 rounded-md border border-ink-200 text-sm text-ink-900 hover:bg-ink-100">Cancel</button>
-                  <button onClick={() => void submitReport()} disabled={reportBusy} className="px-4 py-2 rounded-md bg-clay-700 text-white text-sm font-medium disabled:opacity-50">
+                  <button onClick={() => void submitReport()} disabled={reportBusy} className="px-4 py-2 rounded-md bg-clay-700 text-ink-950 text-sm font-medium disabled:opacity-50">
                     {reportBusy ? 'Sending…' : 'Send report'}
                   </button>
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </SheetDialog>
       )}
     </div>
   );

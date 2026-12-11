@@ -148,7 +148,7 @@ export function MessagesPage() {
                       {c.last_message_body}
                     </p>
                     {c.unread_count > 0 && (
-                      <span className="text-xs bg-clay-700 text-white rounded-full w-5 h-5 flex items-center justify-center shrink-0">
+                      <span className="text-xs bg-clay-700 text-ink-950 font-semibold rounded-full w-5 h-5 flex items-center justify-center shrink-0">
                         {c.unread_count}
                       </span>
                     )}
@@ -201,6 +201,7 @@ export function MessagesPage() {
                     value={input}
                     onChange={(e) => handleInputChange(e.target.value)}
                     placeholder="Type a reply…"
+                    aria-label="Reply"
                     className="flex-1 px-3.5 py-2 rounded-md border border-ink-200 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20"
                     disabled={sending}
                   />
