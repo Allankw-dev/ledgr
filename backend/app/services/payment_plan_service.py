@@ -14,7 +14,7 @@ trained model later doesn't require touching any caller.
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -108,7 +108,13 @@ def recommend_payment_plan(db: Session, student_id: str, invoice_id: str) -> Pay
     # to the balance (the last installment absorbs any rounding remainder —
     # a bursar reconciling this against the invoice total should never see
     # a one-cent mismatch).
-    base_amount = (balance / count).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    #
+    # Rounding DOWN means the earlier installments can never add up to more than the balance, so the last one is
+    # always at least as large as the others (rounding half-up could leave it at 0.00, e.g. 0.06 in four parts).
+    # And never more parts than there are cents to share, so no installment is zero. The database refuses a zero
+    # or negative installment (ck_payment_plan_installments_amount_positive).
+    count = max(1, min(count, int(balance * 100)))
+    base_amount = (balance / count).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
     installments = []
     running_total = Decimal("0")
     for i in range(count):

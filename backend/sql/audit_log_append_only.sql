@@ -21,7 +21,9 @@ CREATE POLICY tenant_insert ON audit_logs FOR INSERT TO ledgr_app
   WITH CHECK (school_id = (select current_setting('app.current_school_id', true))::text);
 
 CREATE OR REPLACE FUNCTION ledgr_audit_log_immutable() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp  -- Supabase advisor 0011: never resolve names through a caller's path
+AS $$
 BEGIN
   RAISE EXCEPTION 'audit_logs is append-only: % is not allowed', TG_OP
     USING ERRCODE = '42501';

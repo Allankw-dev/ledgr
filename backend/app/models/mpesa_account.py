@@ -28,7 +28,7 @@ class SchoolMpesaAccount(Base):
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
-    school_id: Mapped[str] = mapped_column(ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True)
+    school_id: Mapped[str] = mapped_column(ForeignKey("schools.id", ondelete="CASCADE"), nullable=False)  # uq_school_mpesa_accounts_school
     environment: Mapped[str] = mapped_column(String, nullable=False)  # SANDBOX | PRODUCTION
     shortcode: Mapped[str] = mapped_column(String, nullable=False, index=True)
     consumer_key_enc: Mapped[str] = mapped_column(Text, nullable=False)
@@ -39,6 +39,6 @@ class SchoolMpesaAccount(Base):
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     c2b_registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String, nullable=True)  # a fixed, non-sensitive message, never a Safaricom body
-    updated_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

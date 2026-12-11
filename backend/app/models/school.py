@@ -48,7 +48,10 @@ class User(Base):
     __tablename__ = "users"
     # Emails are compared case-insensitively everywhere (core/emails.py); this makes the database refuse a
     # second account that differs only by case, even if two requests race past the application check.
-    __table_args__ = (Index("ux_users_email_lower", func.lower(text("email")), unique=True),)
+    __table_args__ = (
+        Index("ux_users_email_lower", func.lower(text("email")), unique=True),
+        Index("ix_users_school_role", "school_id", "role"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     school_id: Mapped[str | None] = mapped_column(ForeignKey("schools.id"), nullable=True)  # null for SUPER_ADMIN
