@@ -1,8 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -182,6 +182,51 @@ def generate_invoices_bulk(
 # nothing left, CANCELLED is void.
 OPEN_INVOICE_STATUSES = (InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE)
 
+# Overdue is worked out from the due date, never read from Invoice.status: that is only refreshed when a payment
+# changes, so an invoice nobody has paid stays ISSUED for ever. An invoice is late once a whole day has passed since
+# its due date (stored as midnight), so never on the due date itself. The aging report counts days the same way.
+
+
+def is_past_due(due_date: datetime) -> bool:
+    return due_date <= datetime.now(timezone.utc) - timedelta(days=1)
+
+
+def is_overdue(invoice: Invoice) -> bool:
+    return (
+        invoice.status in OPEN_INVOICE_STATUSES
+        and invoice.total_amount > invoice.amount_paid
+        and is_past_due(invoice.due_date)
+    )
+
+
+def overdue_clause() -> ColumnElement[bool]:
+    """is_overdue, as a SQL condition."""
+    return and_(
+        Invoice.status.in_(OPEN_INVOICE_STATUSES),
+        Invoice.total_amount > Invoice.amount_paid,
+        Invoice.due_date <= datetime.now(timezone.utc) - timedelta(days=1),
+    )
+
+
+def shown_status(invoice: Invoice) -> InvoiceStatus:
+    """The status to show people. Use this, not invoice.status, in anything sent to a screen or a document: the
+    stored one misses invoices that have gone overdue since, and keeps OVERDUE after a due date is moved later."""
+    if is_overdue(invoice):
+        return InvoiceStatus.OVERDUE
+    if invoice.status != InvoiceStatus.OVERDUE:
+        return invoice.status
+    return InvoiceStatus.PARTIALLY_PAID if invoice.amount_paid > 0 else InvoiceStatus.ISSUED
+
+
+def shown_status_expr() -> ColumnElement[InvoiceStatus]:
+    """shown_status, in SQL."""
+    return case(
+        (overdue_clause(), InvoiceStatus.OVERDUE),
+        (Invoice.status != InvoiceStatus.OVERDUE, Invoice.status),
+        (Invoice.amount_paid > 0, InvoiceStatus.PARTIALLY_PAID),
+        else_=InvoiceStatus.ISSUED,
+    )
+
 
 def student_open_invoices(db: Session, student_id: str, *, for_update: bool = False) -> list[Invoice]:
     """A student's collectable invoices, oldest due date first (id breaks ties so
@@ -258,7 +303,7 @@ def recalculate_invoice_status(db: Session, invoice_id: str, *, commit: bool = T
         status = InvoiceStatus.PAID
     elif amount_paid > 0:
         status = InvoiceStatus.PARTIALLY_PAID
-    elif invoice.due_date < datetime.now(timezone.utc):
+    elif is_past_due(invoice.due_date):
         status = InvoiceStatus.OVERDUE
     else:
         status = InvoiceStatus.ISSUED

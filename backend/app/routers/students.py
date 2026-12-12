@@ -33,6 +33,7 @@ from app.models.payment import Payment
 from app.models.school import User, School
 from app.models.enums import UserRole, GuardianLinkStatus, PaymentStatus, InvoiceStatus
 from app.services import document_style as ds
+from app.services.invoice_service import shown_status
 from app.services.payment_service import ALLOCATED_NOTE
 from app.services.statement_service import generate_fee_statement_pdf
 
@@ -916,7 +917,7 @@ def download_fee_statement(
                 "due_date": inv.due_date,
                 "total_amount": inv.total_amount,
                 "amount_paid": inv.amount_paid,
-                "status": inv.status.value,
+                "status": shown_status(inv).value,
             }
             for inv in invoice_rows
         ],

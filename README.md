@@ -61,7 +61,7 @@ Ledgr has four kinds of users: **school admins**, **bursars**, **teachers** and 
 - **Reconciliation tools:** stray paybill payments that don't auto-match go to a review queue, and money that fits no invoice sits in an "unallocated" view until a bursar applies it, and an M-Pesa payment confirmed for a different amount than was asked waits in a "mismatch" list (nothing is credited until a bursar records or dismisses it).
 - **Documents:** fee statements, itemized invoice PDFs and payment receipts.
 - **Payment plans:** a risk-aware installment recommender that parents can request and staff can offer.
-- **Automatic overdue reminders** by email and SMS, escalating at day 1, day 7 and day 14. Each tier is sent once per invoice.
+- **Automatic overdue reminders** by email and SMS, escalating at day 1, day 7 and day 14. Each tier is sent once per invoice, always in order. Invoices that were already over a week late before their first reminder are worked through 100 a day. Families keeping up with a payment plan are not reminded unless they miss an instalment.
 - **Fee aging report:** outstanding balances grouped as current, 1-30, 31-60, 61-90 and 90+ days overdue, filterable by group, with a CSV export of the full filtered list.
 - **Payment notifications:** guardians hear the moment a payment succeeds or fails, not just when they next open the app.
 - **Messaging:** parent-to-school messages and bulk announcements.
@@ -152,7 +152,7 @@ Worth knowing before you change the code:
 - **Multi-tenant by `school_id`, enforced twice.** Every query is scoped in the app (`get_school_scope` in `core/deps.py`) and independently in Postgres via RLS (`sql/enable_rls.sql`). A bug in one layer does not leak data past the other. Pre-authentication endpoints intentionally use the unrestricted owner connection.
 - **Money is `Numeric(12, 2)`, never `Float`.**
 - **Payments are append-only.** A correction is a linked reversal row, so the ledger stays fully auditable.
-- **Invoice status is derived, not hand-set.** `recalculate_invoice_status` recomputes `PAID` / `PARTIALLY_PAID` / `OVERDUE` from confirmed payments every time money moves.
+- **Invoice status is derived, not hand-set.** `recalculate_invoice_status` recomputes `PAID` / `PARTIALLY_PAID` / `OVERDUE` from confirmed payments every time money moves. Nothing runs when a due date passes, so "is this overdue?" is always worked out from the due date and balance (`is_overdue` / `overdue_clause` in `invoice_service.py`), never read from the stored status.
 - **Payment, audit row and notification commit together.** Notifications use a transactional outbox (`core/jobs.py`), so a rolled-back payment never leaves a stray text behind, and a committed one never loses its notification. Urgent ones (payment results, password resets) carry a higher job `priority`, so they are not stuck behind a school-wide broadcast.
 - **M-Pesa is never trusted blindly.** A callback only resolves a `PENDING` payment that Ledgr created, and an amount mismatch leaves the payment pending and lists it for a bursar to record or dismiss. Duplicate callbacks are serialized with row locks. The pending payment row is written **before** the STK prompt is sent, so money can never arrive for a payment Ledgr has no record of.
 - **Whole-balance payments are allocated at confirmation time**, oldest invoice first, against the balances as they are then, so a cash payment recorded mid-prompt can't cause an overpayment. Leftovers become unallocated rows for the bursar.

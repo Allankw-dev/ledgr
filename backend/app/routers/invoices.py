@@ -26,7 +26,7 @@ from app.models.payment_plan import PaymentPlan, PaymentPlanStatus
 from app.models.school import School, User
 from app.models.enums import PaymentStatus, GuardianLinkStatus, InvoiceStatus
 from app.services.audit_service import log_audit
-from app.services.invoice_service import generate_invoice_for_student, generate_invoices_bulk
+from app.services.invoice_service import generate_invoice_for_student, generate_invoices_bulk, shown_status, shown_status_expr
 from app.services.risk_scoring import compute_risk_score
 from app.services.payment_plan_service import recommend_payment_plan
 from app.services.notification_service import send_reminder_to_guardian
@@ -38,6 +38,10 @@ router = APIRouter(
 )
 
 MAX_PAGE_SIZE = 100
+
+
+def _invoice_response(invoice: Invoice) -> InvoiceResponse:
+    return InvoiceResponse.model_validate(invoice).model_copy(update={"status": shown_status(invoice).value})
 
 
 @router.get("", response_model=Page[InvoiceListItem])
@@ -54,7 +58,7 @@ def list_invoices(
 
     base_filters = [Invoice.school_id == school_id]
     if status:
-        base_filters.append(Invoice.status == status)
+        base_filters.append(shown_status_expr() == status)
     if term_id:
         base_filters.append(Invoice.term_id == term_id)
 
@@ -82,7 +86,7 @@ def list_invoices(
 
     items = [
         InvoiceListItem(
-            **InvoiceResponse.model_validate(invoice).model_dump(),
+            **_invoice_response(invoice).model_dump(),
             student_name=student.full_name,
             class_name=school_class.name if school_class else "—",
             has_active_payment_plan=invoice.id in active_plan_invoice_ids,
@@ -126,7 +130,7 @@ def create_invoice(
     db.commit()
     db.refresh(invoice)
     cache.bump(invoice.school_id, "fin")
-    return invoice
+    return _invoice_response(invoice)
 
 
 @router.patch("/{invoice_id}", response_model=InvoiceResponse)
@@ -163,7 +167,7 @@ def update_invoice(
     )
     db.commit()
     db.refresh(invoice)
-    return invoice
+    return _invoice_response(invoice)
 
 
 @router.post("/{invoice_id}/void", response_model=InvoiceResponse)
@@ -202,7 +206,7 @@ def void_invoice(
     )
     db.commit()
     db.refresh(invoice)
-    return invoice
+    return _invoice_response(invoice)
 
 
 @router.post("/bulk-generate", response_model=BulkGenerateResult, status_code=207)

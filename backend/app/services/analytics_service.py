@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.enums import InvoiceStatus
 from app.models.invoice import Invoice
 from app.models.student import SchoolClass, Student, Term
+from app.services.invoice_service import overdue_clause
 from app.services.risk_scoring import compute_risk_scores_batch
 
 # Risk scoring does real per-invoice computation (queries the student's
@@ -57,7 +58,7 @@ def get_summary_stats(db: Session, school_id: str) -> SummaryStats:
         select(
             func.coalesce(func.sum(Invoice.amount_paid), 0),
             func.coalesce(func.sum(Invoice.total_amount - Invoice.amount_paid), 0),
-            func.count().filter(Invoice.status == InvoiceStatus.OVERDUE),
+            func.count().filter(overdue_clause()),
         ).where(Invoice.school_id == school_id)
     ).one()
 
@@ -134,7 +135,7 @@ def get_top_risk_invoices(db: Session, school_id: str, limit: int = 5, class_id:
 
 
 def get_overdue_invoices(db: Session, school_id: str, class_id: str | None = None, limit: int = 20) -> list[dict]:
-    filters = [Invoice.school_id == school_id, Invoice.status == InvoiceStatus.OVERDUE]
+    filters = [Invoice.school_id == school_id, overdue_clause()]
     if class_id:
         filters.append(Student.class_id == class_id)
 

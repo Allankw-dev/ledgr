@@ -17,6 +17,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.platypus import Paragraph
 
+from app.services.invoice_service import is_past_due
 from app.services.text_safety import pdf_markup
 
 DEFAULT_TIMEZONE = "Africa/Nairobi"
@@ -119,14 +120,14 @@ def money(value: Decimal, currency: str) -> str:
 
 
 def invoice_status_label(status: str, due_date: datetime | None = None, balance: Decimal | None = None) -> str:
-    """The status a reader should see. An open invoice whose due date has passed reads "Overdue" even if the
-    nightly job that flips the stored status has not run yet."""
+    """The status a reader should see. An open invoice whose due date has passed reads "Overdue" even though
+    its stored status only changes when a payment does (see invoice_service.is_overdue)."""
     if (
         status in OPEN_STATUSES
         and due_date is not None
         and balance is not None
         and balance > 0
-        and to_local(due_date, timezone.utc) < datetime.now(timezone.utc)  # type: ignore[operator]
+        and is_past_due(to_local(due_date, timezone.utc))  # type: ignore[arg-type]
     ):
         return "Overdue"
     return INVOICE_STATUS_LABELS.get(status, status.replace("_", " ").capitalize())

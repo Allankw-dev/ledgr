@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_school_scope, CurrentUser
+from app.services.invoice_service import shown_status
 from app.schemas.parent import ParentStudentView, ParentInvoiceView, ParentInvoiceItemView, ParentPaymentView
 from app.models.enums import GuardianLinkStatus
 from app.models.student import Student, StudentGuardian
@@ -145,7 +146,7 @@ def list_my_children(
                         total_amount=inv.total_amount,
                         amount_paid=inv.amount_paid,
                         due_date=inv.due_date,
-                        status=inv.status.value,
+                        status=shown_status(inv).value,
                         items=items_by_invoice.get(inv.id, []),
                         payments=payments_by_invoice.get(inv.id, []),
                         has_active_payment_plan=inv.id in active_plan_invoice_ids,
