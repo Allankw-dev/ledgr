@@ -413,3 +413,31 @@ def test_a_session_without_a_school_sees_no_students(app_engine, schools):
 
     with Session(app_engine) as s:
         assert s.scalars(select(Student)).all() == []
+
+
+def test_the_student_import_works_as_the_restricted_role(app_engine, schools):
+    """It inserts into seven tables in bulk, so a missing policy would stop every school's import in production."""
+    from datetime import date
+
+    from app.models.student import StudentGuardian
+    from app.services.student_import_file import ParsedFile, StudentRow
+    from app.services.student_import_service import import_students, preview
+
+    a, _ = schools
+    rows = [
+        StudentRow(row=2, admission_number="IMP-1", full_name="Linked Kid", class_name="New Grade", parent_name="Parent",
+                   parent_phone="+254700000001", parent_email="parent@a.test.example", opening_balance=Decimal("100")),
+        # Taken at the other school, whose rows this one can't see: both are free to use here.
+        StudentRow(row=3, admission_number="b-1", full_name="Invited Kid", parent_name="New Parent",
+                   parent_phone="+254700000002", parent_email="parent@b.test.example"),
+    ]
+    parsed = ParsedFile(rows=rows, row_count=2)
+    with Session(app_engine, autoflush=False) as s:
+        s.info["school_id"] = a["school"]
+        assert preview(s, a["school"], parsed).can_import
+        result = import_students(
+            s, a["school"], a["bursar"], parsed, balances_due=date.today() + timedelta(days=7), create_grades=True
+        )
+        assert (result.students_added, result.parents_linked, result.parents_invited, result.grades_added) == (2, 1, 1, 1)
+        assert len(s.scalars(select(StudentGuardian)).all()) == 2  # the seeded link and the new one
+        s.rollback()  # the other tests count this school's rows

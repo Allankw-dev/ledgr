@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
@@ -22,7 +23,9 @@ export function Modal({ title, onClose, children }: ModalProps) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
-  return (
+  // Drawn at the end of the page, not inside it: the page's content sits in its own layer (AppShell's <main>), so on
+  // phones the top bar and bottom menu covered the dialog's close button and last buttons.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="modal-backdrop-in absolute inset-0 bg-ink-950/40" onClick={onClose} aria-hidden="true" />
       <div
@@ -46,6 +49,7 @@ export function Modal({ title, onClose, children }: ModalProps) {
         </div>
         <div className="p-5 overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
