@@ -121,7 +121,8 @@ SENSITIVE_MUST_BE_LIMITED = [
     "POST /api/platform/schools/{school_id}/mpesa/test", "POST /api/platform/schools/{school_id}/mpesa/register-urls",
     "POST /api/platform/schools/{school_id}/mpesa/mode",
     "POST /api/auth/login", "POST /api/auth/register-parent", "POST /api/auth/forgot-password", "POST /api/auth/reset-password",
-    "POST /api/students", "POST /api/invoices/{invoice_id}/void",
+    "POST /api/students", "POST /api/students/import/upload", "POST /api/students/import/preview/upload",
+    "POST /api/invoices/{invoice_id}/void",
     "POST /api/privacy/me/delete-account", "POST /api/privacy/unsubscribe", "POST /api/privacy/unsubscribe/one-click",
 ]
 

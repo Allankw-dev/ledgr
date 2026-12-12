@@ -1,7 +1,7 @@
 import { ListSkeleton } from '../components/ui/Skeleton';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { UserPlus, Users, UserCog, UserMinus, Pencil, ChevronRight, Plus, Search, X } from 'lucide-react';
+import { FileSpreadsheet, UserPlus, Users, UserCog, UserMinus, Pencil, ChevronRight, Plus, Search, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { Button } from '../components/ui/Button';
 import { MultiGradeSelect } from '../components/ui/MultiGradeSelect';
@@ -9,6 +9,7 @@ import { Modal } from '../components/ui/Modal';
 import { StudentDetailsPanel } from '../components/StudentDetailsPanel';
 import { AddStudentForm } from '../components/AddStudentForm';
 import { EditStudentForm } from '../components/EditStudentForm';
+import { ImportStudentsDialog } from '../components/ImportStudentsDialog';
 import { LinkGuardianForm } from '../components/LinkGuardianForm';
 import { useStudents } from '../hooks/useStudents';
 import { useClasses } from '../hooks/useSchoolSetup';
@@ -21,13 +22,20 @@ const CARD_ACTION =
   'flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-md border border-ink-200 bg-panel text-xs font-medium text-ink-900 hover:bg-ink-800';
 const TABLE_ACTION = 'text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1';
 
+// Drawing every row of an 800-student school froze the page for about 4 seconds on a laptop. Past this many students
+// the grades start folded, and a search draws only its first matches.
+const FOLD_ABOVE = 100;
+const MAX_MATCHES_DRAWN = 30;
+
 export function StudentsPage() {
   const [classFilter, setClassFilter] = useState<string[]>([]);
   const { students, loading, error, refetch } = useStudents(classFilter);
-  const { classes } = useClasses();
+  const { classes, refetch: refetchClasses } = useClasses();
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [addClassId, setAddClassId] = useState<string | undefined>(undefined);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Grades the person folded or opened themselves (grade id -> open); the rest follow the default.
+  const [openGrades, setOpenGrades] = useState<Record<string, boolean>>({});
   const [highlightId, setHighlightId] = useState<string | null>(null);
   // The sidebar search (Ctrl/Cmd+K) lands here as /students?q=name — start from it, and follow it when
   // the person searches again while already on this page.
@@ -78,13 +86,14 @@ export function StudentsPage() {
   // One cluster per grade, in the order the API returns them (Grade 1 … 9, Unassigned last).
   const clusters = useMemo(() => {
     const map = new Map<string, Student[]>();
-    for (const st of visibleStudents) {
+    for (const st of searching ? visibleStudents.slice(0, MAX_MATCHES_DRAWN) : visibleStudents) {
       const key = st.class_id ?? '';
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(st);
     }
     return Array.from(map.entries()).map(([key, items]) => ({ key, classId: key || null, items }));
-  }, [visibleStudents]);
+  }, [visibleStudents, searching]);
+  const openByDefault = clusters.length <= 1 || students.length <= FOLD_ABOVE;
 
   function toggleDetails(id: string) {
     setOpenDetails((prev) => {
@@ -108,13 +117,10 @@ export function StudentsPage() {
     }
   }, [searching, visibleStudents]);
 
+  const isGradeOpen = (key: string) => openGrades[key] ?? openByDefault;
+
   function toggleCluster(key: string) {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setOpenGrades((prev) => ({ ...prev, [key]: !(prev[key] ?? openByDefault) }));
   }
 
   function openAdd(classId?: string) {
@@ -125,11 +131,7 @@ export function StudentsPage() {
   // After adding: open the new student's cluster, scroll to them and flash the row.
   function handleAdded(created: Student) {
     setShowAddModal(false);
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      next.delete(created.class_id ?? '');
-      return next;
-    });
+    setOpenGrades((prev) => ({ ...prev, [created.class_id ?? '']: true }));
     setQuery('');
     setHighlightId(created.id);
     refetch();
@@ -210,7 +212,7 @@ export function StudentsPage() {
                   : `${students.length} student${students.length === 1 ? '' : 's'} in ${clusters.length} grade group${clusters.length === 1 ? '' : 's'}`}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <MultiGradeSelect
               variant="dropdown"
               classes={classes}
@@ -220,6 +222,10 @@ export function StudentsPage() {
                 setClassFilter(ids);
               }}
             />
+            <Button variant="secondary" onClick={() => setShowImport(true)} className="flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4" strokeWidth={2} />
+              Import from Excel
+            </Button>
             <Button onClick={() => openAdd(classFilter.length === 1 ? classFilter[0] : undefined)} className="flex items-center gap-2">
               <UserPlus className="w-4 h-4" strokeWidth={2} />
               Add student
@@ -268,10 +274,13 @@ export function StudentsPage() {
           <div className="bg-panel border border-ink-200 rounded-lg px-5 py-16 text-center">
             <Users className="w-8 h-8 text-ink-400 mx-auto mb-3" strokeWidth={1.5} />
             <p className="text-sm text-ink-900 font-medium">No students yet</p>
-            <p className="text-xs text-ink-600 mt-1 mb-4">Add your first student to start tracking their fees.</p>
-            <Button variant="secondary" onClick={() => openAdd()}>
-              Add student
-            </Button>
+            <p className="text-xs text-ink-600 mt-1 mb-4">Import your whole list from Excel, or add students one at a time.</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setShowImport(true)}>Import from Excel</Button>
+              <Button variant="secondary" onClick={() => openAdd()}>
+                Add student
+              </Button>
+            </div>
           </div>
         ) : visibleStudents.length === 0 ? (
           <div className="bg-panel border border-ink-200 rounded-lg px-5 py-12 text-center">
@@ -283,9 +292,14 @@ export function StudentsPage() {
           </div>
         ) : (
           <div className="flex flex-col gap-5">
+            {searching && visibleStudents.length > MAX_MATCHES_DRAWN && (
+              <p className="text-sm text-ink-600">
+                Showing the first {MAX_MATCHES_DRAWN} of {visibleStudents.length} matches. Keep typing to narrow it down.
+              </p>
+            )}
             {clusters.map((cluster) => {
               // While searching, always show the matches even inside a folded grade.
-              const isCollapsed = !searching && collapsed.has(cluster.key);
+              const isCollapsed = !searching && !isGradeOpen(cluster.key);
               return (
                 <section key={cluster.key || 'unassigned'} className="bg-panel border border-ink-200 rounded-lg overflow-hidden">
                   <div className="flex items-center justify-between gap-3 px-5 py-3 bg-ink-100">
@@ -426,6 +440,16 @@ export function StudentsPage() {
           </div>
         )}
       </div>
+
+      {showImport && (
+        <ImportStudentsDialog
+          onClose={() => setShowImport(false)}
+          onImported={() => {
+            refetch();
+            refetchClasses();
+          }}
+        />
+      )}
 
       {showAddModal && (
         <Modal title="Add student" onClose={() => setShowAddModal(false)}>
