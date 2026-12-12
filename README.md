@@ -61,7 +61,7 @@ Ledgr has four kinds of users: **school admins**, **bursars**, **teachers** and 
 - **Reconciliation tools:** stray paybill payments that don't auto-match go to a review queue, and money that fits no invoice sits in an "unallocated" view until a bursar applies it, and an M-Pesa payment confirmed for a different amount than was asked waits in a "mismatch" list (nothing is credited until a bursar records or dismisses it).
 - **Documents:** fee statements, itemized invoice PDFs and payment receipts.
 - **Payment plans:** a risk-aware installment recommender that parents can request and staff can offer.
-- **Automatic overdue reminders** by email and SMS, escalating at day 1, day 7 and day 14. Each tier is sent once per invoice, always in order. Invoices that were already over a week late before their first reminder are worked through 100 a day.
+- **Automatic overdue reminders** by email and SMS, escalating at day 1, day 7 and day 14. Each tier is sent once per invoice, always in order. Invoices that were already over a week late before their first reminder are worked through 100 a day. Families keeping up with a payment plan are not reminded unless they miss an instalment.
 - **Fee aging report:** outstanding balances grouped as current, 1-30, 31-60, 61-90 and 90+ days overdue, filterable by group, with a CSV export of the full filtered list.
 - **Payment notifications:** guardians hear the moment a payment succeeds or fails, not just when they next open the app.
 - **Messaging:** parent-to-school messages and bulk announcements.

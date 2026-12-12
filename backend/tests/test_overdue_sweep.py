@@ -9,10 +9,12 @@ from sqlalchemy import func, select
 from app.models.enums import GuardianLinkStatus, InvoiceStatus, UserRole
 from app.models.invoice import Invoice, InvoiceReminderLog
 from app.models.job import Job
+from app.models.payment_plan import PaymentPlan, PaymentPlanInstallment, PaymentPlanStatus
 from app.models.school import User
 from app.models.student import Student, StudentGuardian, Term
 from app.services import notification_service, overdue_automation_service
 from app.services.overdue_automation_service import CHUNK, run_overdue_reminder_sweep
+from app.services.payment_plan_service import get_active_plan, get_installment_progress
 from tests.conftest import needs_db
 
 pytestmark = needs_db
@@ -143,6 +145,56 @@ def test_every_approved_guardian_is_queued(db, world):
     run_overdue_reminder_sweep(db, world.school.id)
     assert _kinds(db) == ["send_email", "send_email", "send_sms", "send_sms"]
     assert db.execute(select(func.count()).select_from(InvoiceReminderLog)).scalar_one() == 1  # one log per invoice
+
+
+def _plan(db, w, *installments, status=PaymentPlanStatus.ACTIVE):
+    """A payment plan on the world's invoice: (amount, days until due), negative days for already due."""
+    now = datetime.now(timezone.utc)
+    plan = PaymentPlan(invoice_id=w.invoice.id, student_id=w.student.id, school_id=w.school.id, status=status, rationale="r")
+    plan.installments = [
+        PaymentPlanInstallment(sequence=i, amount=Decimal(amount), due_date=now + timedelta(days=days))
+        for i, (amount, days) in enumerate(installments)
+    ]
+    db.add(plan)
+    db.commit()
+
+
+@pytest.mark.parametrize("paid,installments,reminded", [
+    ("0", [("5000", 3), ("5000", 10)], 0),  # nothing due yet
+    ("5000", [("5000", -3), ("5000", 4)], 0),  # first one paid on time
+    ("0", [("5000", -0.5), ("5000", 7)], 0),  # due today: not missed yet
+    ("2000", [("5000", -3), ("5000", 4)], 1),  # first one only part paid
+    ("0", [("5000", -10), ("5000", -3)], 1),  # plan abandoned
+    ("4000", [("3000", -3), ("3000", 4)], 1),  # the 4000 came before the plan, so it doesn't cover an instalment
+    ("7000", [("3000", -3), ("3000", 4)], 0),
+])
+def test_a_family_keeping_up_with_its_plan_is_not_chased(db, world, paid, installments, reminded):
+    _overdue(db, world, days=30)
+    world.invoice.amount_paid = Decimal(paid)
+    _plan(db, world, *installments)
+    assert run_overdue_reminder_sweep(db, world.school.id).reminders_sent == reminded
+
+
+def test_a_cancelled_plan_does_not_stop_reminders(db, world):
+    _overdue(db, world, days=30)
+    _plan(db, world, ("10000", 5), status=PaymentPlanStatus.CANCELLED)
+    assert run_overdue_reminder_sweep(db, world.school.id).reminders_sent == 1
+
+
+def test_money_paid_before_the_plan_does_not_count_towards_it(db, world):
+    """Instalments split what was still owed when the plan was made."""
+    world.invoice.amount_paid = Decimal("4000")
+    _plan(db, world, ("3000", 5), ("3000", 10))
+    plan = get_active_plan(db, world.invoice.id)
+    assert [p.paid for p in get_installment_progress(db, plan)] == [False, False]
+    world.invoice.amount_paid = Decimal("7000")
+    db.commit()
+    assert [p.paid for p in get_installment_progress(db, plan)] == [True, False]
+    assert plan.status == PaymentPlanStatus.ACTIVE
+    world.invoice.amount_paid = Decimal("10000")
+    db.commit()
+    assert [p.paid for p in get_installment_progress(db, plan)] == [True, True]
+    assert plan.status == PaymentPlanStatus.COMPLETED
 
 
 def _late_students(db, w, n, *, days, linked=True):

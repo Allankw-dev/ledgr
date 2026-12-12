@@ -18,6 +18,9 @@ late when it was first picked up starts with the routine reminder, not the final
 notice. Each invoice is capped at tier 3 — this never re-sends the same tier twice, and it never
 escalates further on its own; anything beyond a final notice is a human
 decision, not an automated one.
+
+A family keeping up with an agreed payment plan is left alone; once it misses an
+installment, the reminders start (or carry on from the last tier sent).
 """
 
 from dataclasses import dataclass, field
@@ -36,6 +39,7 @@ from app.core.jobs import enqueue_many
 from app.services.invoice_service import overdue_clause
 from app.services.job_handlers import guardian_message_jobs
 from app.services.notification_service import compose_overdue_escalation
+from app.services.payment_plan_service import invoices_on_track
 
 # days-overdue required to reach each tier
 TIER_THRESHOLDS: dict[int, int] = {1: 1, 2: 7, 3: 14}
@@ -116,7 +120,10 @@ def _run_overdue_reminder_sweep_locked(db: Session, school_id: str) -> SweepResu
     # and touching an expired one quietly re-queries it — one extra round trip per invoice.
     due: list[tuple[str, str, Decimal, datetime, int]] = []  # (invoice_id, student_id, balance, due_date, tier)
     backlog: set[str] = set()
+    on_track = invoices_on_track(db, school_id)
     for invoice in invoices:
+        if invoice.id in on_track:
+            continue
         due_date = invoice.due_date
         aware_due = due_date if due_date.tzinfo else due_date.replace(tzinfo=timezone.utc)
         days_overdue = (now - aware_due).days

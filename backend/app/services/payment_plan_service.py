@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.invoice import Invoice
@@ -144,6 +144,23 @@ def get_active_plan(db: Session, invoice_id: str) -> PaymentPlan | None:
     ).scalar_one_or_none()
 
 
+def invoices_on_track(db: Session, school_id: str) -> set[str]:
+    """Invoices whose family is keeping up with an active payment plan: what is still owed is no more than the
+    installments that haven't been missed. An installment is missed once a whole day has passed since its due date,
+    the same grace an invoice gets (invoice_service.is_past_due)."""
+    not_missed = PaymentPlanInstallment.due_date > datetime.now(timezone.utc) - timedelta(days=1)
+    return set(
+        db.execute(
+            select(Invoice.id)
+            .join(PaymentPlan, PaymentPlan.invoice_id == Invoice.id)
+            .join(PaymentPlanInstallment, PaymentPlanInstallment.plan_id == PaymentPlan.id)
+            .where(Invoice.school_id == school_id, PaymentPlan.status == PaymentPlanStatus.ACTIVE, not_missed)
+            .group_by(Invoice.id, PaymentPlan.id)
+            .having(Invoice.total_amount - Invoice.amount_paid <= func.sum(PaymentPlanInstallment.amount))
+        ).scalars()
+    )
+
+
 def create_payment_plan(db: Session, invoice_id: str, actor_user_id: str | None = None) -> PaymentPlan:
     """Turns the stateless recommendation into something trackable. Only
     one ACTIVE plan per invoice at a time — accepting a new one implicitly
@@ -199,14 +216,16 @@ def cancel_payment_plan(db: Session, plan: PaymentPlan) -> PaymentPlan:
 
 
 def get_installment_progress(db: Session, plan: PaymentPlan) -> list[InstallmentProgress]:
-    """An installment counts as paid once the invoice's cumulative
-    amount_paid reaches the running total through that installment's
+    """An installment counts as paid once what has been paid since the plan
+    was made reaches the running total through that installment's
     position — not by tagging individual payments to individual
     installments, which would break the moment a parent pays an amount
     that doesn't line up exactly with the schedule (which is common: they
     round up, or pay in one lump sum instead of on schedule)."""
     invoice = db.get(Invoice, plan.invoice_id)
-    amount_paid = invoice.amount_paid if invoice else Decimal("0")
+    # The installments add up to what was still owed when the plan was made, so anything paid before that isn't part of it.
+    planned = sum((i.amount for i in plan.installments), Decimal("0"))
+    paid_on_plan = planned - (invoice.total_amount - invoice.amount_paid) if invoice else Decimal("0")
 
     progress = []
     running_total = Decimal("0")
@@ -217,7 +236,7 @@ def get_installment_progress(db: Session, plan: PaymentPlan) -> list[Installment
                 sequence=installment.sequence,
                 amount=installment.amount,
                 due_date=installment.due_date,
-                paid=amount_paid >= running_total,
+                paid=paid_on_plan >= running_total,
             )
         )
 
