@@ -14,6 +14,7 @@ from app.models.enums import GuardianLinkStatus
 from app.models.invoice import Invoice, InvoiceItem, FeeStructure
 from app.models.payment import Payment
 from app.models.student import SchoolClass, Student, StudentGuardian, Term
+from app.services.invoice_service import is_overdue
 from app.services.payment_plan_service import recommend_payment_plan
 
 
@@ -57,7 +58,7 @@ def get_children_overview(db: Session, guardian_user_id: str) -> list[dict]:
         invoices = db.execute(select(Invoice).where(Invoice.student_id == student.id)).scalars().all()
         total_billed = sum((inv.total_amount for inv in invoices), Decimal("0"))
         total_paid = sum((inv.amount_paid for inv in invoices), Decimal("0"))
-        overdue_count = sum(1 for inv in invoices if inv.status.value == "OVERDUE")
+        overdue_count = sum(1 for inv in invoices if is_overdue(inv))
         overview.append(
             {
                 "student_name": student.full_name,

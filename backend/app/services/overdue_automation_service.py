@@ -12,8 +12,10 @@ few thousand overdue invoices that was tens of minutes holding a database connec
 and the "run now" button's request would time out long before it finished.
 
 Escalation is 3 tiers based on days overdue: a routine reminder at day 1,
-a firmer follow-up at day 7, a final notice at day 14. Each invoice is
-capped at tier 3 — this never re-sends the same tier twice, and it never
+a firmer follow-up at day 7, a final notice at day 14. The tiers always go
+out in order and at least that far apart, so an invoice that was already months
+late when it was first picked up starts with the routine reminder, not the final
+notice. Each invoice is capped at tier 3 — this never re-sends the same tier twice, and it never
 escalates further on its own; anything beyond a final notice is a human
 decision, not an automated one.
 """
@@ -26,11 +28,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.locks import try_advisory_lock
-from app.models.enums import GuardianLinkStatus, InvoiceStatus
+from app.models.enums import GuardianLinkStatus
 from app.models.invoice import Invoice, InvoiceReminderLog
 from app.models.school import School, User
 from app.models.student import Student, StudentGuardian
 from app.core.jobs import enqueue_many
+from app.services.invoice_service import overdue_clause
 from app.services.job_handlers import guardian_message_jobs
 from app.services.notification_service import compose_overdue_escalation
 
@@ -39,13 +42,18 @@ TIER_THRESHOLDS: dict[int, int] = {1: 1, 2: 7, 3: 14}
 
 CHUNK = 200  # invoices per transaction: a crash loses at most one chunk, and the next run redoes only that
 
+# First reminders per run for invoices already past the second tier's day without ever having had one, such as when a
+# school switches reminders on with old debts. Spreads them over several days; newly late invoices are never held back.
+BACKLOG_PER_RUN = 100
 
-def _tier_for_days_overdue(days_overdue: int) -> int | None:
-    reached = None
-    for tier, threshold in sorted(TIER_THRESHOLDS.items()):
-        if days_overdue >= threshold:
-            reached = tier
-    return reached
+
+def _next_tier(days_overdue: int, last_tier: int | None, days_since_last: int) -> int | None:
+    tier = (last_tier or 0) + 1
+    if tier not in TIER_THRESHOLDS or days_overdue < TIER_THRESHOLDS[tier]:
+        return None
+    if last_tier and days_since_last < TIER_THRESHOLDS[tier] - TIER_THRESHOLDS[last_tier]:
+        return None
+    return tier
 
 
 @dataclass
@@ -87,39 +95,39 @@ def _run_overdue_reminder_sweep_locked(db: Session, school_id: str) -> SweepResu
     invoices = db.execute(
         select(Invoice).where(
             Invoice.school_id == school_id,
-            Invoice.status == InvoiceStatus.OVERDUE,
-            Invoice.total_amount > Invoice.amount_paid,
-        )
+            overdue_clause(),
+        ).order_by(Invoice.due_date.desc(), Invoice.id)  # the backlog is worked through newest debt first
     ).scalars().all()
 
     result = SweepResult(invoices_checked=len(invoices))
 
-    # Which tier is each invoice due for, and has that tier (or a later one) already gone out?
+    # Which tier went out last for each invoice, and when?
     # One query for all invoices' history instead of one per invoice.
-    last_tier_sent: dict[str, int] = {}
+    last_sent: dict[str, tuple[int, datetime]] = {}
     for ids in _chunks([inv.id for inv in invoices], 2000):
-        last_tier_sent.update(
-            dict(
-                db.execute(
-                    select(InvoiceReminderLog.invoice_id, func.max(InvoiceReminderLog.tier))
-                    .where(InvoiceReminderLog.invoice_id.in_(ids))
-                    .group_by(InvoiceReminderLog.invoice_id)
-                ).all()
-            )
-        )
+        for invoice_id, tier, sent_at in db.execute(
+            select(InvoiceReminderLog.invoice_id, func.max(InvoiceReminderLog.tier), func.max(InvoiceReminderLog.sent_at))
+            .where(InvoiceReminderLog.invoice_id.in_(ids))
+            .group_by(InvoiceReminderLog.invoice_id)
+        ).all():
+            last_sent[invoice_id] = (tier, sent_at)
 
     # Plain tuples, not ORM objects: db.commit() (once per chunk, below) expires every loaded object,
     # and touching an expired one quietly re-queries it — one extra round trip per invoice.
     due: list[tuple[str, str, Decimal, datetime, int]] = []  # (invoice_id, student_id, balance, due_date, tier)
+    backlog: set[str] = set()
     for invoice in invoices:
         due_date = invoice.due_date
         aware_due = due_date if due_date.tzinfo else due_date.replace(tzinfo=timezone.utc)
-        target_tier = _tier_for_days_overdue((now - aware_due).days)
+        days_overdue = (now - aware_due).days
+        last_tier, sent_at = last_sent.get(invoice.id, (None, now))
+        # Whole calendar days: the daily run is never exactly 24 hours after the last one.
+        days_since_last = (now.date() - sent_at.astimezone(timezone.utc).date()).days
+        target_tier = _next_tier(days_overdue, last_tier, days_since_last)
         if target_tier is None:
             continue
-        sent = last_tier_sent.get(invoice.id)
-        if sent is not None and sent >= target_tier:
-            continue  # this tier (or a later one) already went out
+        if last_tier is None and days_overdue >= TIER_THRESHOLDS[2]:
+            backlog.add(invoice.id)
         due.append((invoice.id, invoice.student_id, invoice.total_amount - invoice.amount_paid, due_date, target_tier))
 
     if not due:
@@ -142,6 +150,7 @@ def _run_overdue_reminder_sweep_locked(db: Session, school_id: str) -> SweepResu
     for ids in _chunks(all_guardian_ids, 2000):
         existing_guardians.update(db.execute(select(User.id).where(User.id.in_(ids))).scalars().all())
 
+    backlog_queued = 0
     for batch in _chunks(due, CHUNK):
         job_rows: list[dict] = []
         tier_by_invoice: dict[str, int] = {}
@@ -153,6 +162,10 @@ def _run_overdue_reminder_sweep_locked(db: Session, school_id: str) -> SweepResu
             guardian_ids = [g for g in guardian_ids_by_student.get(student_id, []) if g in existing_guardians]
             if not guardian_ids:
                 continue  # nothing to send to — not an error, just nothing to do yet
+            if invoice_id in backlog:
+                if backlog_queued >= BACKLOG_PER_RUN:
+                    continue  # its turn comes in a later run
+                backlog_queued += 1
 
             subject, body, sms_text = compose_overdue_escalation(
                 target_tier, student_name, school_name, balance, school_currency, due_date
