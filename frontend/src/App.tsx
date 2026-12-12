@@ -4,6 +4,8 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { LiveBackground } from './components/LiveBackground';
 import { CookieNotice } from './components/CookieNotice';
 import { PrivacyFriendlyAnalytics } from './components/PrivacyFriendlyAnalytics';
+import { homePathFor } from './lib/homePath';
+import { useAuthStore } from './store/authStore';
 
 // Every page loads lazily, split into its own chunk — without this the
 // whole app (every admin page, every parent page, all ~25 routes) shipped
@@ -45,7 +47,15 @@ const CookiePage = lazy(() => import('./pages/legal/CookiePage').then((m) => ({ 
 const UnsubscribePage = lazy(() => import('./pages/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })));
 const TeachersPage = lazy(() => import('./pages/TeachersPage').then((m) => ({ default: m.TeachersPage })));
 
-const STAFF_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'BURSAR'] as const;
+// The people who run one school. Not SUPER_ADMIN: the platform operator has no school, so the server refuses these
+// screens' data to them and every one showed errors.
+const STAFF_ROLES = ['SCHOOL_ADMIN', 'BURSAR'] as const;
+
+/** The site's main address, which is also where the installed app opens: each person's own first screen. */
+function HomeRedirect() {
+  const role = useAuthStore((s) => s.user?.role);
+  return <Navigate to={role ? homePathFor(role) : '/login'} replace />;
+}
 
 function RouteLoadingFallback() {
   return (
@@ -171,7 +181,7 @@ export default function App() {
         <Route
           path="/security"
           element={
-            <ProtectedRoute allowedRoles={[...STAFF_ROLES]}>
+            <ProtectedRoute allowedRoles={[...STAFF_ROLES, 'SUPER_ADMIN']}>
               <SecurityPage />
             </ProtectedRoute>
           }
@@ -264,7 +274,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<HomeRedirect />} />
       </Routes>
       </Suspense>
       <CookieNotice />

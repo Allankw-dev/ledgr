@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
-import { BookOpen, LogOut, Plus } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { BookOpen, LogOut, Plus, ShieldCheck } from 'lucide-react';
 import { DxCard } from '../components/dx/DxCard';
 import {
   createSchool,
@@ -33,13 +33,77 @@ function when(s: PlatformSchool): string {
   const date = s.subscription_status === 'TRIAL' ? s.trial_ends_at : s.paid_until;
   if (s.status === 'SUSPENDED') return 'Switched off';
   if (!date) return s.subscription_status === 'TRIAL' ? 'Trial with no end date' : 'No end date';
-  const d = new Date(date).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' });
+  const d = showDay(date);
   if (s.status === 'EXPIRED') return `Ended ${d}`;
   if (s.status === 'GRACE') return `Ended ${d} · read-only in ${s.days_left ?? 0}d`;
   return `${s.subscription_status === 'TRIAL' ? 'Trial ends' : 'Paid until'} ${d}${s.days_left !== null ? ` · ${s.days_left}d left` : ''}`;
 }
 
-const toInputDate = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
+// Dates here are Kenyan calendar days. A period runs to the end of the chosen day in Nairobi, and is shown as that day
+// wherever the operator's computer thinks it is.
+const ZONE = 'Africa/Nairobi';
+const showDay = (d: string | number) => new Date(d).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: ZONE });
+const toInputDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-CA', { timeZone: ZONE }) : ''); // en-CA: 2027-03-31
+const endOfDay = (day: string) => (day ? `${day}T23:59:59+03:00` : null);
+
+const TRIAL_DAYS = 30;
+
+/** What to ask before starting a trial: it replaces whatever the school has now, so say what that is. */
+function trialWarning(s: PlatformSchool): string {
+  const until = `a trial ending ${showDay(Date.now() + TRIAL_DAYS * 86_400_000)}`;
+  if (s.subscription_status === 'TRIAL') return `Restart ${s.name}'s trial? It becomes ${until}.`;
+  const now =
+    s.subscription_status === 'SUSPENDED' ? 'It is switched off now.'
+    : !s.paid_until ? 'It has no end date now.'
+    : s.status === 'ACTIVE' ? `It is paid until ${showDay(s.paid_until)}, and that date will stop counting.`
+    : `Its paid time ended ${showDay(s.paid_until)}.`;
+  return `Move ${s.name} to ${until}? ${now}`;
+}
+
+const BTN = 'rounded-full border border-white/[0.1] px-3 py-1.5 text-xs text-ink-900 hover:border-lime/50 disabled:opacity-40 transition-colors';
+const FIELD = 'mt-1 w-full rounded-lg bg-white/[0.05] border border-white/[0.08] px-3 py-2 text-sm text-ink-900';
+
+/**
+ * Edits one school's end date and learner limit. Only what was actually changed is sent: this form used to send both
+ * every time, so changing the limit also wrote back the paid-until date it had been holding since the page loaded and
+ * wiped any extension made since.
+ */
+function EditSchoolForm({ school, busy, onApply, onDone }: { school: PlatformSchool; busy: boolean; onApply: (body: SubscriptionUpdate) => Promise<void>; onDone: () => void }) {
+  const onTrial = school.subscription_status === 'TRIAL'; // then the trial's own end date is the one that counts
+  const savedDate = toInputDate(onTrial ? school.trial_ends_at : school.paid_until);
+  const savedLimit = school.learner_limit?.toString() ?? '';
+  const [date, setDate] = useState(savedDate);
+  const [limit, setLimit] = useState(savedLimit);
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    const body: SubscriptionUpdate = {};
+    if (date !== savedDate) body[onTrial ? 'trial_ends_at' : 'paid_until'] = endOfDay(date);
+    if (limit.trim() !== savedLimit) body.learner_limit = limit.trim() === '' ? null : Number(limit);
+    if (Object.keys(body).length === 0) onDone();
+    else void onApply(body);
+  }
+
+  return (
+    <form className="mt-4 grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end" onSubmit={save}>
+      <label className="text-xs text-ink-400">
+        {onTrial ? 'Trial ends' : 'Paid until'} (blank = no end date)
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={FIELD} />
+      </label>
+      <label className="text-xs text-ink-400">
+        Learner limit (blank = none)
+        <input type="number" min={1} value={limit} onChange={(e) => setLimit(e.target.value)} className={FIELD} />
+      </label>
+      <button disabled={busy} className="rounded-full bg-lime text-[#0B1203] font-semibold text-sm px-5 py-2 disabled:opacity-50">Save</button>
+      <div className="sm:col-span-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
+        <span className="text-xs text-ink-400">Free extension, no payment (goodwill or a correction). When they paid, use Record payment instead:</span>
+        <button type="button" className={BTN} disabled={busy} onClick={() => void onApply({ extend_months: 1 })}>+1 month</button>
+        <button type="button" className={BTN} disabled={busy} onClick={() => void onApply({ extend_months: 4 })}>+4 months</button>
+        <button type="button" className={BTN} disabled={busy} onClick={() => void onApply({ extend_months: 12 })}>+12 months</button>
+      </div>
+    </form>
+  );
+}
 
 function SchoolCard({ school, onChange, onSchoolChanged }: { school: PlatformSchool; onChange: (s: PlatformSchool) => void; onSchoolChanged: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -47,8 +111,6 @@ function SchoolCard({ school, onChange, onSchoolChanged }: { school: PlatformSch
   const [editing, setEditing] = useState(false);
   const [paymentsOpen, setPaymentsOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
-  const [paidUntil, setPaidUntil] = useState(toInputDate(school.paid_until));
-  const [limit, setLimit] = useState(school.learner_limit?.toString() ?? '');
 
   async function apply(body: SubscriptionUpdate) {
     setBusy(true);
@@ -56,14 +118,13 @@ function SchoolCard({ school, onChange, onSchoolChanged }: { school: PlatformSch
     try {
       onChange(await updateSchoolSubscription(school.id, body));
       setEditing(false);
-    } catch {
-      setError("That didn't save. Please try again.");
+    } catch (err) {
+      setError(getErrorMessage(err, "That didn't save. Please try again."));
     } finally {
       setBusy(false);
     }
   }
 
-  const btn = 'rounded-full border border-white/[0.1] px-3 py-1.5 text-xs text-ink-900 hover:border-lime/50 disabled:opacity-40 transition-colors';
   const suspended = school.subscription_status === 'SUSPENDED';
 
   return (
@@ -96,21 +157,21 @@ function SchoolCard({ school, onChange, onSchoolChanged }: { school: PlatformSch
         <div>
           <dt className="text-xs text-ink-400">Last paid you</dt>
           <dd className="text-ink-900 mt-0.5">
-            {school.last_payment_on ? new Date(school.last_payment_on).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Nothing recorded'}
+            {school.last_payment_on ? showDay(school.last_payment_on) : 'Nothing recorded'}
           </dd>
         </div>
       </dl>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <button className={`${btn} !border-lime/40`} aria-expanded={billingOpen} onClick={() => setBillingOpen((o) => !o)}>{billingOpen ? 'Hide billing' : 'Record payment'}</button>
-        <button className={btn} disabled={busy} onClick={() => apply({ trial_days: 30 })}>30-day trial</button>
-        <button className={btn} disabled={busy} onClick={() => setEditing((e) => !e)}>{editing ? 'Cancel' : 'Edit'}</button>
-        <button className={btn} aria-expanded={paymentsOpen} onClick={() => setPaymentsOpen((o) => !o)}>{paymentsOpen ? 'Hide M-Pesa' : 'M-Pesa setup'}</button>
+        <button className={`${BTN} !border-lime/40`} aria-expanded={billingOpen} onClick={() => setBillingOpen((o) => !o)}>{billingOpen ? 'Hide billing' : 'Record payment'}</button>
+        <button className={BTN} disabled={busy} onClick={() => window.confirm(trialWarning(school)) && void apply({ trial_days: TRIAL_DAYS })}>{TRIAL_DAYS}-day trial</button>
+        <button className={BTN} disabled={busy} onClick={() => setEditing((e) => !e)}>{editing ? 'Cancel' : 'Edit'}</button>
+        <button className={BTN} aria-expanded={paymentsOpen} onClick={() => setPaymentsOpen((o) => !o)}>{paymentsOpen ? 'Hide M-Pesa' : 'M-Pesa setup'}</button>
         {suspended ? (
-          <button className={`${btn} !border-lime/50 text-lime`} disabled={busy} onClick={() => apply({ status: 'ACTIVE' })}>Reactivate</button>
+          <button className={`${BTN} !border-lime/50 text-lime`} disabled={busy} onClick={() => apply({ status: 'ACTIVE' })}>Reactivate</button>
         ) : (
           <button
-            className={`${btn} hover:!border-coral/60 text-coral`}
+            className={`${BTN} hover:!border-coral/60 text-coral`}
             disabled={busy}
             onClick={() => window.confirm(`Switch off ${school.name}? Their staff become read-only (it can take up to a minute to reach every server) and automatic reminders stop. Parents can still pay.`) && apply({ status: 'SUSPENDED' })}
           >
@@ -120,32 +181,8 @@ function SchoolCard({ school, onChange, onSchoolChanged }: { school: PlatformSch
       </div>
 
       {editing && (
-        <form
-          className="mt-4 grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void apply({
-              paid_until: paidUntil ? `${paidUntil}T23:59:59Z` : null,
-              learner_limit: limit.trim() === '' ? null : Number(limit),
-            });
-          }}
-        >
-          <label className="text-xs text-ink-400">
-            Paid until
-            <input type="date" value={paidUntil} onChange={(e) => setPaidUntil(e.target.value)} className="mt-1 w-full rounded-lg bg-white/[0.05] border border-white/[0.08] px-3 py-2 text-sm text-ink-900" />
-          </label>
-          <label className="text-xs text-ink-400">
-            Learner limit (blank = none)
-            <input type="number" min={1} value={limit} onChange={(e) => setLimit(e.target.value)} className="mt-1 w-full rounded-lg bg-white/[0.05] border border-white/[0.08] px-3 py-2 text-sm text-ink-900" />
-          </label>
-          <button disabled={busy} className="rounded-full bg-lime text-[#0B1203] font-semibold text-sm px-5 py-2 disabled:opacity-50">Save</button>
-          <div className="sm:col-span-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
-            <span className="text-xs text-ink-400">Free extension, no payment (goodwill or a correction). When they paid, use Record payment instead:</span>
-            <button type="button" className={btn} disabled={busy} onClick={() => apply({ extend_months: 1 })}>+1 month</button>
-            <button type="button" className={btn} disabled={busy} onClick={() => apply({ extend_months: 4 })}>+4 months</button>
-            <button type="button" className={btn} disabled={busy} onClick={() => apply({ extend_months: 12 })}>+12 months</button>
-          </div>
-        </form>
+        // The key starts the form afresh when the school's dates or limit change underneath it (a payment recorded while it is open).
+        <EditSchoolForm key={`${school.paid_until}|${school.trial_ends_at}|${school.learner_limit}`} school={school} busy={busy} onApply={apply} onDone={() => setEditing(false)} />
       )}
       {billingOpen && <SchoolBillingPanel school={school} onSchoolChanged={onSchoolChanged} />}
       {paymentsOpen && <MpesaSetupPanel schoolId={school.id} schoolName={school.name} />}
@@ -153,8 +190,6 @@ function SchoolCard({ school, onChange, onSchoolChanged }: { school: PlatformSch
     </DxCard>
   );
 }
-
-const FIELD = 'mt-1 w-full rounded-lg bg-white/[0.05] border border-white/[0.08] px-3 py-2 text-sm text-ink-900';
 
 function AddSchoolForm({ onCreated, onCancel }: { onCreated: (s: CreatedSchool) => void; onCancel: () => void }) {
   const [schoolName, setSchoolName] = useState('');
@@ -298,17 +333,23 @@ export function PlatformPage() {
           <span className="font-display text-lg font-semibold text-ink-900">Ledgr</span>
           <span className="text-xs text-ink-400 border border-white/10 rounded-full px-2 py-0.5 ml-1">Platform</span>
         </div>
-        <button
-          onClick={() => {
-            void logout();
-            navigate('/');
-          }}
-          className="flex items-center gap-2 text-sm text-ink-600 hover:text-ink-900 transition-colors"
-          aria-label="Sign out"
-        >
-          <span className="hidden sm:inline">{user?.full_name ?? user?.email}</span>
-          <LogOut className="w-4 h-4" strokeWidth={2} />
-        </button>
+        <div className="flex items-center gap-4">
+          <Link to="/security" aria-label="Security" className="flex items-center gap-2 text-sm text-ink-600 hover:text-ink-900 transition-colors">
+            <ShieldCheck className="w-4 h-4" strokeWidth={2} />
+            <span className="hidden sm:inline">Security</span>
+          </Link>
+          <button
+            onClick={() => {
+              void logout();
+              navigate('/');
+            }}
+            className="flex items-center gap-2 text-sm text-ink-600 hover:text-ink-900 transition-colors"
+            aria-label="Sign out"
+          >
+            <span className="hidden sm:inline">{user?.full_name ?? user?.email}</span>
+            <LogOut className="w-4 h-4" strokeWidth={2} />
+          </button>
+        </div>
       </header>
 
       <main className="px-4 sm:px-8 py-6 max-w-[1000px] mx-auto flex flex-col gap-5">

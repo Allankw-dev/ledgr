@@ -147,6 +147,16 @@ def enforce_learner_limit(db: Session, school_id: str, adding: int = 1) -> None:
 _UNSET = object()
 
 
+def _standing_before_suspension(school: School) -> str:
+    """What "Reactivate" returns a suspended school to. Suspending overwrites the status but keeps the dates, so
+    they tell which it was: a trial with nothing paid beyond it was on trial. Without this a suspended trial came
+    back ACTIVE with no paid-until date, which never expires."""
+    trial_ends, paid_until = _aware(school.trial_ends_at), _aware(school.paid_until)
+    if trial_ends and (paid_until is None or trial_ends > paid_until):
+        return "TRIAL"
+    return "ACTIVE"
+
+
 def apply_update(
     db: Session,
     school: School,
@@ -173,8 +183,6 @@ def apply_update(
         "learner_limit": school.learner_limit,
     }
 
-    if status is not None:
-        school.subscription_status = status
     if plan is not None:
         school.plan = plan
     if paid_until is not _UNSET:
@@ -183,6 +191,9 @@ def apply_update(
         school.trial_ends_at = trial_ends_at  # type: ignore[assignment]
     if learner_limit is not _UNSET:
         school.learner_limit = learner_limit  # type: ignore[assignment]
+    if status is not None:  # after the dates: reactivating reads them
+        reactivating = status == "ACTIVE" and school.subscription_status == "SUSPENDED"
+        school.subscription_status = _standing_before_suspension(school) if reactivating else status
     if trial_days is not None:
         school.subscription_status = "TRIAL"
         school.trial_ends_at = now + timedelta(days=trial_days)
