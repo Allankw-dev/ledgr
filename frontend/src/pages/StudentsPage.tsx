@@ -11,6 +11,7 @@ import { AddStudentForm } from '../components/AddStudentForm';
 import { EditStudentForm } from '../components/EditStudentForm';
 import { ImportStudentsDialog } from '../components/ImportStudentsDialog';
 import { LinkGuardianForm } from '../components/LinkGuardianForm';
+import { RemovedStudentsDialog } from '../components/RemovedStudentsDialog';
 import { useStudents } from '../hooks/useStudents';
 import { useClasses } from '../hooks/useSchoolSetup';
 import { deactivateStudent, updateStudentClass } from '../api/school';
@@ -33,6 +34,7 @@ export function StudentsPage() {
   const { classes, refetch: refetchClasses } = useClasses();
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showRemoved, setShowRemoved] = useState(false);
   const [addClassId, setAddClassId] = useState<string | undefined>(undefined);
   // Grades the person folded or opened themselves (grade id -> open); the rest follow the default.
   const [openGrades, setOpenGrades] = useState<Record<string, boolean>>({});
@@ -222,6 +224,10 @@ export function StudentsPage() {
                 setClassFilter(ids);
               }}
             />
+            <Button variant="secondary" onClick={() => setShowRemoved(true)} className="flex items-center gap-2">
+              <UserMinus className="w-4 h-4" strokeWidth={2} />
+              Removed students
+            </Button>
             <Button variant="secondary" onClick={() => setShowImport(true)} className="flex items-center gap-2">
               <FileSpreadsheet className="w-4 h-4" strokeWidth={2} />
               Import from Excel
@@ -477,6 +483,17 @@ export function StudentsPage() {
         </Modal>
       )}
 
+      {showRemoved && (
+        <RemovedStudentsDialog
+          classes={classes}
+          onRestored={(student) => {
+            setLinkedNotice(`${student.full_name} is back in your student list.`);
+            refetch();
+          }}
+          onClose={() => setShowRemoved(false)}
+        />
+      )}
+
       {removeTarget && (
         <Modal title="Remove student" onClose={() => setRemoveTarget(null)}>
           <div className="flex flex-col gap-4">
@@ -486,7 +503,7 @@ export function StudentsPage() {
             </p>
             <p className="text-xs text-ink-600">
               Their invoice and payment history stays on record. They'll no longer appear in your active
-              student list or be billed going forward. This can be undone by a bursar if needed.
+              student list or be billed going forward. You can bring them back any time from “Removed students”.
             </p>
             {removeError && <p className="text-sm text-clay-700 bg-clay-100 rounded-md px-3 py-2">{removeError}</p>}
             <div className="flex justify-end gap-2 mt-2">

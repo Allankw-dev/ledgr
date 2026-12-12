@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_school_scope, require_roles, CurrentUser
 from app.core.emails import email_equals
-from app.services.subscription_service import enforce_learner_limit
+from app.services.subscription_service import enforce_learner_limit, lock_school
 from app.core.rate_limit import limiter
 from app.core.phone import normalize_phone, phone_key
 from app.services.audit_service import log_audit
@@ -45,12 +45,30 @@ router = APIRouter(prefix="/api/students", tags=["students"], dependencies=[Depe
 MAX_PAGE_SIZE = 100
 
 
+def _refuse_taken_admission_number(db: Session, school_id: str, number: str, *, except_student_id: str | None = None) -> None:
+    """M-Pesa payments and parent sign-up find a child by admission number, so no two current students may share one.
+    A number held only by a student who has left can be used again; the Excel import has the same rule. Call with the
+    school locked, so two requests can't both find the number free."""
+    holder = db.execute(
+        select(Student.full_name).where(
+            Student.school_id == school_id,
+            Student.is_active.is_(True),
+            func.lower(Student.admission_number) == number.lower(),
+            Student.id != (except_student_id or ""),
+        )
+    ).scalars().first()
+    if holder:
+        raise HTTPException(409, f"Admission number {number} is already used by {holder}.")
+
+
 @router.get("", response_model=Page[StudentResponse])
 def list_students(
     page: int = 1,
     page_size: int = 25,
     class_id: str | None = None,
     class_ids: list[str] = Query(default_factory=list),
+    removed: bool = False,
+    q: str | None = Query(default=None, max_length=100),
     school_id: str = Depends(get_school_scope),
     db: Session = Depends(get_db),
     _staff: CurrentUser = Depends(require_roles(*SCHOOL_STAFF)),
@@ -58,10 +76,17 @@ def list_students(
     # Staff only. A parent reaches their own children through /api/parent/students, which is scoped to
     # approved guardian links. Letting a parent list the roster exposed every child's name and admission
     # number and made the rate limit on the admission-number lookup pointless.
+    # `removed` lists the students who have left instead, for the office to bring one back.
+    if removed and _staff.role == "TEACHER":
+        raise HTTPException(403, "Only the school office can see removed students")
     page = max(page, 1)
     page_size = min(max(page_size, 1), MAX_PAGE_SIZE)
 
-    filters = [Student.school_id == school_id, Student.is_active == True]  # noqa: E712
+    filters = [Student.school_id == school_id, Student.is_active.is_(not removed)]
+    if q and q.strip():
+        filters.append(
+            or_(Student.full_name.icontains(q.strip(), autoescape=True), Student.admission_number.icontains(q.strip(), autoescape=True))
+        )
     targets = list(dict.fromkeys([*class_ids, *([class_id] if class_id else [])]))
     if targets:
         filters.append(Student.class_id.in_(targets))
@@ -410,6 +435,7 @@ def create_student(
     guardian_relationship_type = fields.pop("guardian_relationship_type", None)
 
     enforce_learner_limit(db, school_id)  # 402 if the school's plan is full; locks the school row until commit
+    _refuse_taken_admission_number(db, school_id, data.admission_number)
     student = Student(school_id=school_id, **fields)
     db.add(student)
     db.flush()
@@ -459,6 +485,10 @@ def update_student(
     ).scalar_one_or_none()
     if not student:
         raise HTTPException(404, "Student not found")
+
+    if data.admission_number and data.admission_number != student.admission_number and student.is_active:
+        lock_school(db, school_id)
+        _refuse_taken_admission_number(db, school_id, data.admission_number, except_student_id=student.id)
 
     changes = {}
     for field, value in data.model_dump(exclude_unset=True).items():
@@ -562,6 +592,43 @@ def deactivate_student(
             user_id=_user.user_id,
             metadata={"admission_number": student.admission_number},
         )
+    db.commit()
+    db.refresh(student)
+    return student
+
+
+@router.post("/{student_id}/reactivate", response_model=StudentResponse)
+@limiter.limit("60/minute")
+def reactivate_student(
+    request: Request,
+    student_id: str,
+    school_id: str = Depends(get_school_scope),
+    db: Session = Depends(get_db),
+    _user: CurrentUser = Depends(require_roles("SCHOOL_ADMIN", "BURSAR")),
+):
+    """Brings back a removed student, with their grade, parents, invoices and payments as they were. Refused if the
+    plan is full, or if their admission number has since been given to someone else."""
+    lock_school(db, school_id)
+    student = db.execute(
+        select(Student).where(Student.id == student_id, Student.school_id == school_id)
+    ).scalar_one_or_none()
+    if not student:
+        raise HTTPException(404, "Student not found")
+    if student.is_active:
+        return student
+
+    enforce_learner_limit(db, school_id)
+    _refuse_taken_admission_number(db, school_id, student.admission_number)
+    student.is_active = True
+    log_audit(
+        db,
+        school_id=school_id,
+        action="STUDENT_REACTIVATED",
+        entity_type="Student",
+        entity_id=student.id,
+        user_id=_user.user_id,
+        metadata={"admission_number": student.admission_number},
+    )
     db.commit()
     db.refresh(student)
     return student

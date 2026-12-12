@@ -142,7 +142,7 @@ export function ParentDashboardPage() {
             const payable = child.invoices
               .filter((inv) => inv.status === 'ISSUED' || inv.status === 'PARTIALLY_PAID' || inv.status === 'OVERDUE')
               .reduce((sum, inv) => sum + Math.max(Number(inv.total_amount) - Number(inv.amount_paid), 0), 0);
-            const totalDue = child.invoices.reduce((sum, inv) => sum + Number(inv.total_amount), 0);
+            const totalDue = child.invoices.filter((inv) => inv.status !== 'CANCELLED').reduce((sum, inv) => sum + Number(inv.total_amount), 0);
             const totalPaid = child.invoices.reduce((sum, inv) => sum + Number(inv.amount_paid), 0);
             const safeTotal = totalDue > 0 ? totalDue : 0;
             const paidPct = safeTotal === 0 ? 100 : Math.min(100, Math.round((totalPaid / safeTotal) * 100));

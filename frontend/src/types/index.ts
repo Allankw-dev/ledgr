@@ -101,6 +101,7 @@ export interface InvoiceListItem extends Invoice {
   student_name: string;
   class_name: string;
   has_active_payment_plan: boolean;
+  can_replace: boolean; // a voided invoice nobody has replaced yet
 }
 
 export interface Teacher {
@@ -113,6 +114,18 @@ export interface Teacher {
   created_at: string;
   class_ids: string[];
   class_names: string[];
+}
+
+/** A school admin or bursar account. */
+export interface StaffAccount {
+  id: string;
+  full_name: string;
+  email: string | null;
+  role: 'SCHOOL_ADMIN' | 'BURSAR' | 'TEACHER';
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  invite_channels?: string[]; // set on create/resend
 }
 
 export interface ClassGroupSummary {

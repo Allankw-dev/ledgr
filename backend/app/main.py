@@ -27,7 +27,7 @@ from app.core.jobs import worker_loop
 from app.core.rate_limit import limiter
 from app.core.body_limit import BodySizeLimitMiddleware
 from app.models.school import School
-from app.routers import auth, students, student_import, invoices, invoice_documents, payments, terms, fee_structures, parent, users, mpesa, c2b, receipts, reports, assistant, announcements, automation, audit_logs, parent_assistant, messages, teachers, class_groups, notifications, webauthn_auth, notifications_general, attachments, direct_messages, subscription, platform, platform_mpesa, privacy
+from app.routers import auth, students, student_import, invoices, invoice_documents, payments, terms, fee_structures, parent, users, mpesa, c2b, receipts, reports, assistant, announcements, automation, audit_logs, parent_assistant, messages, teachers, class_groups, notifications, webauthn_auth, notifications_general, attachments, direct_messages, subscription, platform, platform_mpesa, privacy, staff
 from app.routers.students import guardian_requests_router
 from app.services.overdue_automation_service import run_overdue_reminder_sweep
 from app.services.subscription_service import compute_state
@@ -254,6 +254,7 @@ app.include_router(audit_logs.router)
 app.include_router(parent_assistant.router)
 app.include_router(messages.router)
 app.include_router(teachers.router)
+app.include_router(staff.router)
 app.include_router(class_groups.router)
 app.include_router(notifications.router)
 app.include_router(notifications_general.router)

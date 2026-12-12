@@ -6,6 +6,10 @@ import { Button } from '../components/ui/Button';
 import { TextField } from '../components/ui/TextField';
 import { useClasses } from '../hooks/useSchoolSetup';
 import { createClass } from '../api/school';
+import { getErrorMessage } from '../api/client';
+
+// The server treats these as one grade: "Grade 4", "grade 4", "Grade4".
+const gradeKey = (name: string) => name.toLowerCase().replace(/\s+/g, '');
 
 export function ClassesPage() {
   const { classes, loading, refetch } = useClasses();
@@ -23,8 +27,8 @@ export function ClassesPage() {
       await createClass(name.trim());
       setName('');
       refetch();
-    } catch {
-      setError('Could not add this grade. It may already exist.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Could not add this grade. Try again.'));
     } finally {
       setAdding(false);
     }
@@ -33,9 +37,9 @@ export function ClassesPage() {
   async function handleSeedGradesOneToNine() {
     setSeeding(true);
     setError(null);
-    const existingNames = new Set(classes.map((c) => c.name.toLowerCase()));
+    const existingNames = new Set(classes.map((c) => gradeKey(c.name)));
     const wanted = Array.from({ length: 9 }, (_, i) => `Grade ${i + 1}`);
-    const missing = wanted.filter((n) => !existingNames.has(n.toLowerCase()));
+    const missing = wanted.filter((n) => !existingNames.has(gradeKey(n)));
     try {
       for (const gradeName of missing) {
         await createClass(gradeName);

@@ -20,6 +20,19 @@ export async function deactivateStudent(studentId: string): Promise<Student> {
   return data;
 }
 
+/** Students who have left. `q` searches name and admission number. */
+export async function listRemovedStudents(page: number, q: string): Promise<Page<Student>> {
+  const { data } = await apiClient.get<Page<Student>>('/api/students', {
+    params: { page, page_size: 50, removed: true, q: q || undefined },
+  });
+  return data;
+}
+
+export async function reactivateStudent(studentId: string): Promise<Student> {
+  const { data } = await apiClient.post<Student>(`/api/students/${studentId}/reactivate`);
+  return data;
+}
+
 interface CreateStudentPayload {
   admission_number: string;
   full_name: string;
@@ -56,6 +69,11 @@ export async function updateInvoice(invoiceId: string, dueDate: string): Promise
 export async function voidInvoice(invoiceId: string): Promise<InvoiceListItem> {
   const { data } = await apiClient.post<InvoiceListItem>(`/api/invoices/${invoiceId}/void`);
   return data;
+}
+
+/** Bills one student for a term. Refused if they already have an invoice for it that isn't voided. */
+export async function createInvoice(payload: { student_id: string; term_id: string; due_date: string }): Promise<void> {
+  await apiClient.post('/api/invoices', payload);
 }
 
 interface RecordPaymentPayload {

@@ -1,6 +1,6 @@
 import { ListSkeleton } from '../components/ui/Skeleton';
 import { useState } from 'react';
-import { Plus, FileText, Receipt, Wallet, Search, Pencil, Trash2, Ban } from 'lucide-react';
+import { Plus, FileText, Receipt, Wallet, Search, Pencil, Trash2, Ban, FilePlus2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
@@ -12,6 +12,7 @@ import { AddFeeStructureForm } from '../components/AddFeeStructureForm';
 import { EditFeeStructureForm } from '../components/EditFeeStructureForm';
 import { EditInvoiceDueDateForm } from '../components/EditInvoiceDueDateForm';
 import { BulkGenerateForm } from '../components/BulkGenerateForm';
+import { ReplaceInvoiceForm } from '../components/ReplaceInvoiceForm';
 import { RecordPaymentForm } from '../components/RecordPaymentForm';
 import { RiskBadge } from '../components/RiskBadge';
 import { SuggestPaymentPlan } from '../components/SuggestPaymentPlan';
@@ -31,7 +32,7 @@ function formatCurrency(amount: number) {
   return new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(amount);
 }
 
-type ModalKind = 'term' | 'fee' | 'edit-fee' | 'edit-due-date' | 'generate' | 'payment' | 'reconcile' | null;
+type ModalKind = 'term' | 'fee' | 'edit-fee' | 'edit-due-date' | 'generate' | 'payment' | 'reconcile' | 'replace' | null;
 
 export function InvoicesPage() {
   const { terms, loading: termsLoading, refetch: refetchTerms } = useTerms();
@@ -70,7 +71,7 @@ export function InvoicesPage() {
   }
 
   async function handleVoidInvoice(inv: InvoiceListItem) {
-    if (!window.confirm(`Void this invoice for ${inv.student_name}? This can't be undone.`)) return;
+    if (!window.confirm(`Void this invoice for ${inv.student_name}? It can't be un-voided, but you can create a new one for the same term.`)) return;
     setInvoiceActionError(null);
     setVoidingId(inv.id);
     try {
@@ -107,17 +108,28 @@ export function InvoicesPage() {
   // One invoice's actions, shared by the phone cards and the table.
   const invoiceActions = (inv: InvoiceListItem, canPay: boolean) => (
     <>
+      {inv.can_replace && (
+        <button
+          onClick={() => { setSelectedInvoice(inv); setModal('replace'); }}
+          className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
+          title="Bill this student again for this term"
+        >
+          <FilePlus2 className="w-3.5 h-3.5" /> New invoice
+        </button>
+      )}
       <ViewPaymentsButton invoiceId={inv.id} />
       <DownloadInvoicePdfLink invoiceId={inv.id} />
       <DownloadStatementLink studentId={inv.student_id} />
-      <button
-        onClick={() => { setSelectedInvoice(inv); setModal('edit-due-date'); }}
-        className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
-        title="Edit due date"
-        aria-label="Edit due date"
-      >
-        <Pencil className="w-3.5 h-3.5" />
-      </button>
+      {inv.status !== 'CANCELLED' && (
+        <button
+          onClick={() => { setSelectedInvoice(inv); setModal('edit-due-date'); }}
+          className="text-xs font-medium text-ink-900 hover:underline underline-offset-2 flex items-center gap-1"
+          title="Edit due date"
+          aria-label="Edit due date"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+        </button>
+      )}
       {Number(inv.amount_paid) === 0 && inv.status !== 'CANCELLED' && (
         <button
           onClick={() => handleVoidInvoice(inv)}
@@ -338,8 +350,8 @@ export function InvoicesPage() {
                             <StatusBadge status={inv.status} hasActivePaymentPlan={inv.has_active_payment_plan} />
                           </td>
                           <td className="px-5 py-2">{canPay && <RiskBadge invoiceId={inv.id} />}</td>
-                          <td className="px-5 py-2 text-right">
-                            <div className="flex items-center justify-end gap-3 whitespace-nowrap">{invoiceActions(inv, canPay)}</div>
+                          <td className="px-5 py-2">
+                            <div className="flex items-center gap-3 whitespace-nowrap">{invoiceActions(inv, canPay)}</div>
                           </td>
                         </tr>
                       );
@@ -391,6 +403,16 @@ export function InvoicesPage() {
           <EditInvoiceDueDateForm
             invoiceId={selectedInvoice.id}
             currentDueDate={selectedInvoice.due_date}
+            onSuccess={() => { setModal(null); refetchInvoices(); }}
+            onCancel={() => setModal(null)}
+          />
+        </Modal>
+      )}
+
+      {modal === 'replace' && selectedInvoice && (
+        <Modal title={`New invoice — ${selectedInvoice.student_name}`} onClose={() => setModal(null)}>
+          <ReplaceInvoiceForm
+            voided={selectedInvoice}
             onSuccess={() => { setModal(null); refetchInvoices(); }}
             onCancel={() => setModal(null)}
           />

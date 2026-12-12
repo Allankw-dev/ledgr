@@ -1,11 +1,15 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict, model_validator
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, StringConstraints, model_validator
+
+# Trimmed, because M-Pesa payments are matched on the exact number and a trailing space can't be seen.
+AdmissionNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 
 
 class CreateStudentRequest(BaseModel):
     class_id: str | None = Field(default=None, max_length=64)
-    admission_number: str = Field(min_length=1, max_length=50)
+    admission_number: AdmissionNumber
     full_name: str = Field(min_length=2, max_length=150)
     date_of_birth: datetime | None = None
 
@@ -43,7 +47,7 @@ class UpdateStudentRequest(BaseModel):
     UpdateStudentClassRequest so a routine grade promotion and a details
     correction stay two distinct, independently-auditable actions."""
 
-    admission_number: str | None = Field(default=None, min_length=1, max_length=50)
+    admission_number: AdmissionNumber | None = None
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     date_of_birth: datetime | None = None
 

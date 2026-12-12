@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
+from app.core.names import name_key
 from app.core.phone import phone_key
 from app.models.enums import GuardianLinkStatus, InvoiceStatus, UserRole
 from app.models.invoice import Invoice
@@ -42,10 +43,6 @@ class _Plan:
     @property
     def balances(self) -> list[Decimal]:
         return [r.opening_balance for r in self.rows if r.opening_balance > 0]
-
-
-def _grade_key(name: str) -> str:
-    return "".join(name.lower().split())
 
 
 def _same_name(a: str | None, b: str | None) -> bool:
@@ -122,13 +119,13 @@ def _check_admission_numbers(db: Session, school_id: str, plan: _Plan) -> None:
 
 def _match_grades(db: Session, school_id: str, plan: _Plan) -> None:
     plan.class_ids = {
-        _grade_key(name): class_id
+        name_key(name): class_id
         for class_id, name in db.execute(select(SchoolClass.id, SchoolClass.name).where(SchoolClass.school_id == school_id))
     }
     for r in plan.rows:
         if not r.class_name:
             continue
-        key = _grade_key(r.class_name)
+        key = name_key(r.class_name)
         if key.isdigit() and key not in plan.class_ids and f"grade{key}" in plan.class_ids:
             r.class_name, key = f"Grade {key}", f"grade{key}"  # a column of plain 1, 2, 3
         if key not in plan.class_ids:
@@ -230,7 +227,7 @@ def import_students(
 
     for r in plan.rows:
         student_id = gen_uuid()
-        class_id = class_ids[_grade_key(r.class_name)] if r.class_name else None
+        class_id = class_ids[name_key(r.class_name)] if r.class_name else None
         students.append({
             "id": student_id, "school_id": school_id, "class_id": class_id, "admission_number": r.admission_number,
             "full_name": r.full_name, "date_of_birth": r.date_of_birth,

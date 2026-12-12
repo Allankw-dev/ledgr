@@ -59,7 +59,8 @@ export function BulkGenerateForm({ termId, classes, onSuccess, onCancel }: BulkG
 
       <p className="text-xs text-ink-600">
         This creates one invoice per active student in the selected grades, totaling every fee structure set up for this term. Students who
-        already have an invoice for this term are skipped automatically.
+        already have an invoice for this term are skipped automatically, and so are students whose invoice was voided: use “New invoice”
+        on the voided one to bill them again.
       </p>
 
       <div className="flex justify-end gap-2 mt-2">

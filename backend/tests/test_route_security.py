@@ -123,6 +123,9 @@ SENSITIVE_MUST_BE_LIMITED = [
     "POST /api/auth/login", "POST /api/auth/register-parent", "POST /api/auth/forgot-password", "POST /api/auth/reset-password",
     "POST /api/students", "POST /api/students/import/upload", "POST /api/students/import/preview/upload",
     "POST /api/invoices/{invoice_id}/void",
+    "POST /api/staff", "POST /api/staff/{user_id}/resend-invite",
+    "POST /api/staff/{user_id}/switch-off", "POST /api/staff/{user_id}/switch-on",
+    "POST /api/students/{student_id}/reactivate",
     "POST /api/privacy/me/delete-account", "POST /api/privacy/unsubscribe", "POST /api/privacy/unsubscribe/one-click",
 ]
 

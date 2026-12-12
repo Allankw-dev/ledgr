@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, LayoutGrid, Users, FileText, ShieldCheck, UserCheck, LogOut, Sparkles, Megaphone, ScrollText, MessageCircle, GraduationCap, Users2, Menu, X, MessagesSquare, Flag, Pencil, PanelLeftClose, PanelLeftOpen, Search, RefreshCw, Hourglass, School, type LucideIcon } from 'lucide-react';
+import { BookOpen, LayoutGrid, Users, FileText, ShieldCheck, UserCheck, LogOut, Sparkles, Megaphone, ScrollText, MessageCircle, GraduationCap, Users2, Menu, X, MessagesSquare, Flag, Pencil, PanelLeftClose, PanelLeftOpen, Search, RefreshCw, Hourglass, School, UserCog, type LucideIcon } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { AssistantFab } from './AssistantFab';
 import { BackButton } from './BackButton';
@@ -49,6 +49,7 @@ const staffNavGroups: { label: string; items: NavEntry[] }[] = [
   {
     label: 'Admin',
     items: [
+      { to: '/staff', label: 'Staff accounts', icon: UserCog },
       { to: '/chat-reports', label: 'Chat reports', icon: Flag },
       { to: '/audit-log', label: 'Audit log', icon: ScrollText },
       { to: '/security', label: 'Security', icon: ShieldCheck },
@@ -81,6 +82,9 @@ const operatorNavGroups: { label: string; items: NavEntry[] }[] = [
     ],
   },
 ];
+
+// The bursar shares the menu above but doesn't see these.
+const ADMIN_ONLY = ['/staff', '/chat-reports'];
 
 function CountBadge({ count, tone = 'green', title, onLime }: { count: number; tone?: 'green' | 'amber'; title?: string; onLime?: boolean }) {
   return (
@@ -115,10 +119,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isTeacher = user?.role === 'TEACHER';
   const isOperator = user?.role === 'SUPER_ADMIN';
   const runsASchool = !isTeacher && !isOperator; // has students to search and fees to ask the assistant about
-  // Chat reports are for the school admin only (the bursar doesn't see them).
   const navGroups = (isTeacher ? teacherNavGroups : isOperator ? operatorNavGroups : staffNavGroups).map((g) => ({
     ...g,
-    items: g.items.filter((i) => i.to !== '/chat-reports' || user?.role === 'SCHOOL_ADMIN'),
+    items: g.items.filter((i) => !ADMIN_ONLY.includes(i.to) || user?.role === 'SCHOOL_ADMIN'),
   })).filter((g) => g.items.length > 0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);

@@ -20,7 +20,8 @@ def generate_invoice_for_student(
     """
     Sums every applicable FeeStructure (class-specific + school-wide) for the
     term into one invoice. Idempotent: raises rather than silently creating
-    a duplicate bill if one already exists for this student/term.
+    a duplicate bill if one already exists for this student/term. A voided
+    invoice doesn't count, so this is also how a voided bill is replaced.
 
     school_id is required and part of the student lookup, so another school's student is
     simply "not found" — this must not depend on Row-Level Security being switched on.
@@ -32,8 +33,10 @@ def generate_invoice_for_student(
         raise HTTPException(404, "Student not found")
 
     existing = db.execute(
-        select(Invoice).where(Invoice.student_id == student_id, Invoice.term_id == term_id)
-    ).scalar_one_or_none()
+        select(Invoice.id).where(
+            Invoice.student_id == student_id, Invoice.term_id == term_id, Invoice.status != InvoiceStatus.CANCELLED
+        )
+    ).first()
     if existing:
         raise HTTPException(409, "An invoice already exists for this student and term")
 
@@ -90,6 +93,9 @@ def generate_invoices_bulk(
     their line items a chunk at a time. Results are identical, student for student: same
     totals and items, same "already exists" / "no fee structure" skips (same messages).
 
+    A student whose invoice for the term was voided is skipped, not billed again: it may have been voided because
+    they don't owe it. Replacing it is a decision for that one student (generate_invoice_for_student).
+
     Returns (created, errors) where errors is [{"student_id", "error"}, ...] like before.
     Each chunk commits on its own, so a long run keeps the progress it made, and re-running
     simply skips the students already done.
@@ -117,18 +123,23 @@ def generate_invoices_bulk(
 
     targets = [(s.id, s.class_id) for s in students]
     already: set[str] = set()
+    voided: set[str] = set()
     student_ids = [student_id for student_id, _ in targets]
     for i in range(0, len(student_ids), 2000):
-        already.update(
-            db.execute(
-                select(Invoice.student_id).where(Invoice.term_id == term_id, Invoice.student_id.in_(student_ids[i : i + 2000]))
-            ).scalars().all()
-        )
+        for student_id, status in db.execute(
+            select(Invoice.student_id, Invoice.status).where(
+                Invoice.term_id == term_id, Invoice.student_id.in_(student_ids[i : i + 2000])
+            )
+        ):
+            (voided if status == InvoiceStatus.CANCELLED else already).add(student_id)
 
     pending: list[tuple[str, list[tuple[str, Decimal]]]] = []
     for student_id, class_id in targets:
         if student_id in already:
             skip(student_id, 409, "An invoice already exists for this student and term")
+            continue
+        if student_id in voided:
+            skip(student_id, 409, "This student's invoice for the term was voided. Replace it from the invoice list.")
             continue
         fees = [*by_class.get(class_id, []), *school_wide] if class_id else list(school_wide)
         if not fees:
@@ -181,6 +192,9 @@ def generate_invoices_bulk(
 # Invoices money can still be collected against. DRAFT isn't issued yet, PAID has
 # nothing left, CANCELLED is void.
 OPEN_INVOICE_STATUSES = (InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE)
+
+# Never part of what a family was billed or owes. Every total must leave these out.
+NOT_BILLED_STATUSES = (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED)
 
 # Overdue is worked out from the due date, never read from Invoice.status: that is only refreshed when a payment
 # changes, so an invoice nobody has paid stays ISSUED for ever. An invoice is late once a whole day has passed since

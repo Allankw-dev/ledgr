@@ -14,7 +14,7 @@ from app.models.enums import GuardianLinkStatus
 from app.models.invoice import Invoice, InvoiceItem, FeeStructure
 from app.models.payment import Payment
 from app.models.student import SchoolClass, Student, StudentGuardian, Term
-from app.services.invoice_service import is_overdue, shown_status
+from app.services.invoice_service import NOT_BILLED_STATUSES, is_overdue, shown_status
 from app.services.payment_plan_service import recommend_payment_plan
 
 
@@ -44,6 +44,11 @@ def _resolve_student_ids(db: Session, guardian_user_id: str, student_name: str |
     return matched
 
 
+def _balance(invoice: Invoice) -> Decimal:
+    """What is owed on one invoice. A voided one is still listed, marked cancelled, but nothing is owed on it."""
+    return Decimal("0") if invoice.status in NOT_BILLED_STATUSES else invoice.total_amount - invoice.amount_paid
+
+
 def get_children_overview(db: Session, guardian_user_id: str) -> list[dict]:
     student_ids = _my_student_ids(db, guardian_user_id)
     if not student_ids:
@@ -55,7 +60,7 @@ def get_children_overview(db: Session, guardian_user_id: str) -> list[dict]:
 
     overview = []
     for student, school_class in rows:
-        invoices = db.execute(select(Invoice).where(Invoice.student_id == student.id)).scalars().all()
+        invoices = db.execute(select(Invoice).where(Invoice.student_id == student.id, Invoice.status.notin_(NOT_BILLED_STATUSES))).scalars().all()
         total_billed = sum((inv.total_amount for inv in invoices), Decimal("0"))
         total_paid = sum((inv.amount_paid for inv in invoices), Decimal("0"))
         overdue_count = sum(1 for inv in invoices if is_overdue(inv))
@@ -116,7 +121,7 @@ def get_invoice_details(db: Session, guardian_user_id: str, student_name: str | 
             "due_date": invoice.due_date.date().isoformat(),
             "total_amount": str(invoice.total_amount),
             "amount_paid": str(invoice.amount_paid),
-            "balance": str(invoice.total_amount - invoice.amount_paid),
+            "balance": str(_balance(invoice)),
             "status": shown_status(invoice).value,
         }
         for invoice, student in rows
@@ -151,7 +156,7 @@ def get_invoice_breakdown(db: Session, guardian_user_id: str, student_name: str 
                 "student_name": student.full_name,
                 "due_date": invoice.due_date.date().isoformat(),
                 "status": shown_status(invoice).value,
-                "balance": str(invoice.total_amount - invoice.amount_paid),
+                "balance": str(_balance(invoice)),
                 "items": [
                     {"name": fee_structure.name, "category": fee_structure.category.value, "amount": str(item.amount)}
                     for item, fee_structure in item_rows
@@ -173,7 +178,7 @@ def get_term_summary(db: Session, guardian_user_id: str, student_name: str | Non
     rows = db.execute(
         select(Invoice, Term)
         .join(Term, Invoice.term_id == Term.id)
-        .where(Invoice.student_id.in_(student_ids))
+        .where(Invoice.student_id.in_(student_ids), Invoice.status.notin_(NOT_BILLED_STATUSES))
     ).all()
 
     by_term: dict[str, dict] = {}
@@ -212,7 +217,7 @@ def suggest_payment_plan(db: Session, guardian_user_id: str, student_name: str |
     rows = db.execute(
         select(Invoice, Student)
         .join(Student, Invoice.student_id == Student.id)
-        .where(Invoice.student_id.in_(student_ids))
+        .where(Invoice.student_id.in_(student_ids), Invoice.status.notin_(NOT_BILLED_STATUSES))
     ).all()
 
     result = []

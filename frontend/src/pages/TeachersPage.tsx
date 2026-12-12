@@ -7,10 +7,13 @@ import { TextField } from '../components/ui/TextField';
 import { useClasses } from '../hooks/useSchoolSetup';
 import { listTeachers, createTeacher, updateTeacherClasses, resendTeacherInvite } from '../api/teachers';
 import { useEffect } from 'react';
+import { StaffSwitch, SwitchedOffLabel } from '../components/StaffSwitch';
+import { useAuthStore } from '../store/authStore';
 import type { Teacher } from '../types';
 
 export function TeachersPage() {
   const { classes } = useClasses();
+  const isAdmin = useAuthStore((s) => s.user?.role === 'SCHOOL_ADMIN');
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [fullName, setFullName] = useState('');
@@ -184,7 +187,10 @@ export function TeachersPage() {
                 <div key={t.id} className="px-5 py-4">
                   <div className="flex items-center justify-between gap-3 mb-2.5">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-ink-900">{t.full_name}</p>
+                      <p className="text-sm font-medium text-ink-900 flex flex-wrap items-center gap-2">
+                        {t.full_name}
+                        {!t.is_active && <SwitchedOffLabel />}
+                      </p>
                       <p className="text-xs text-ink-400 flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         {t.email && (
                           <span className="inline-flex items-center gap-1"><Mail className="w-3 h-3" strokeWidth={2} />{t.email}</span>
@@ -194,14 +200,19 @@ export function TeachersPage() {
                         )}
                       </p>
                     </div>
-                    <button
-                      onClick={() => handleResend(t)}
-                      disabled={resendingFor === t.id}
-                      className="shrink-0 inline-flex items-center gap-1.5 text-xs text-ink-600 hover:text-ink-900 border border-ink-200 rounded-full px-3 py-1 disabled:opacity-50"
-                    >
-                      <Send className="w-3 h-3" strokeWidth={2} />
-                      {resendingFor === t.id ? 'Sending…' : 'Resend invite'}
-                    </button>
+                    <div className="flex flex-wrap justify-end gap-2 shrink-0">
+                      {t.is_active && (
+                        <button
+                          onClick={() => handleResend(t)}
+                          disabled={resendingFor === t.id}
+                          className="shrink-0 inline-flex items-center gap-1.5 text-xs text-ink-600 hover:text-ink-900 border border-ink-200 rounded-full px-3 py-1 disabled:opacity-50"
+                        >
+                          <Send className="w-3 h-3" strokeWidth={2} />
+                          {resendingFor === t.id ? 'Sending…' : 'Resend invite'}
+                        </button>
+                      )}
+                      {isAdmin && <StaffSwitch person={t} onChanged={refetch} onError={setError} />}
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {classes.map((c) => {

@@ -1,4 +1,3 @@
-import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,8 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_school_scope, require_roles, CurrentUser
 from app.core.emails import email_equals, normalize_email
-from app.core.security import hash_password, create_password_reset_token
-from app.core.config import settings
+from app.core.security import hash_password
 from app.core.phone import normalize_phone
 from app.core.rate_limit import limiter
 from app.schemas.teacher import CreateTeacherRequest, UpdateTeacherClassesRequest, TeacherResponse
@@ -18,60 +16,9 @@ from app.models.school import User
 from app.models.enums import UserRole
 from app.models.student import SchoolClass
 from app.models.teacher_class_assignment import TeacherClassAssignment
-from app.services.notification_service import send_email, send_sms, NotificationConfigError
-from app.models.school import School
+from app.services.staff_service import PHONE_ONLY_EMAIL_DOMAIN, display_email, send_invite
 
 router = APIRouter(prefix="/api/teachers", tags=["teachers"])
-
-
-logger = logging.getLogger(__name__)
-
-PHONE_ONLY_EMAIL_DOMAIN = "phone.ledgr.invalid"  # reserved-invalid TLD: can never receive mail
-
-
-def _display_email(user: User) -> str | None:
-    return None if user.email.endswith("@" + PHONE_ONLY_EMAIL_DOMAIN) else user.email
-
-
-def _send_invite(db: Session, teacher: User, school_id: str) -> list[str]:
-    """Sends the set-password link by email and/or SMS, whichever the
-    teacher has. Returns the channels that actually went out. The link is
-    never returned to the admin — it only ever goes to the teacher."""
-    token = create_password_reset_token(teacher.id, teacher.password_hash)
-    link = f"{settings.frontend_url}/reset-password?token={token}"
-    school = db.get(School, school_id)
-    school_name = school.name if school else "your school"
-    sent: list[str] = []
-
-    if _display_email(teacher):
-        try:
-            send_email(
-                teacher.email,
-                "You've been added to Ledgr",
-                f"Hi {teacher.full_name},\n\n"
-                f"You've been set up with a teacher account on Ledgr for {school_name}. Set your password to get started "
-                f"(this link expires in 30 minutes):\n\n{link}\n\n"
-                f"If you weren't expecting this, you can ignore this email.",
-            )
-            sent.append("email")
-        except NotificationConfigError:
-            logger.warning("Teacher invite email not sent: email isn't configured")
-        except Exception:  # noqa: BLE001 — a mail outage must not undo account creation
-            logger.warning("Teacher invite email failed", exc_info=True)
-
-    if teacher.phone:
-        try:
-            send_sms(
-                teacher.phone,
-                f"Hi {teacher.full_name}, you've been added to {school_name} on Ledgr. "
-                f"Set your password (link valid 30 min): {link}",
-            )
-            sent.append("sms")
-        except NotificationConfigError:
-            logger.warning("Teacher invite SMS not sent: SMS isn't configured")
-        except Exception:  # noqa: BLE001
-            logger.warning("Teacher invite SMS failed", exc_info=True)
-    return sent
 
 
 def _to_response(db: Session, teacher: User, invite_channels: list[str] | None = None) -> TeacherResponse:
@@ -83,7 +30,7 @@ def _to_response(db: Session, teacher: User, invite_channels: list[str] | None =
     return TeacherResponse(
         id=teacher.id,
         full_name=teacher.full_name,
-        email=_display_email(teacher),
+        email=display_email(teacher),
         phone=teacher.phone,
         is_active=teacher.is_active,
         created_at=teacher.created_at,
@@ -123,7 +70,7 @@ def list_teachers(
         TeacherResponse(
             id=t.id,
             full_name=t.full_name,
-            email=_display_email(t),
+            email=display_email(t),
             phone=t.phone,
             is_active=t.is_active,
             created_at=t.created_at,
@@ -196,7 +143,7 @@ def create_teacher(
         raise HTTPException(409, "That email address or phone number is already registered to another account")
     db.refresh(teacher)
 
-    channels = _send_invite(db, teacher, school_id)
+    channels = send_invite(db, teacher)
     return _to_response(db, teacher, channels)
 
 
@@ -216,7 +163,7 @@ def resend_teacher_invite(
     ).scalar_one_or_none()
     if not teacher:
         raise HTTPException(404, "Teacher not found")
-    channels = _send_invite(db, teacher, school_id)
+    channels = send_invite(db, teacher)
     return _to_response(db, teacher, channels)
 
 

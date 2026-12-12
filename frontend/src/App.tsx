@@ -45,6 +45,7 @@ const TermsPage = lazy(() => import('./pages/legal/TermsPage').then((m) => ({ de
 const RefundPage = lazy(() => import('./pages/legal/RefundPage').then((m) => ({ default: m.RefundPage })));
 const CookiePage = lazy(() => import('./pages/legal/CookiePage').then((m) => ({ default: m.CookiePage })));
 const UnsubscribePage = lazy(() => import('./pages/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })));
+const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
 const TeachersPage = lazy(() => import('./pages/TeachersPage').then((m) => ({ default: m.TeachersPage })));
 
 // The people who run one school. Not SUPER_ADMIN: the platform operator has no school, so the server refuses these
@@ -199,6 +200,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={[...STAFF_ROLES, 'TEACHER']}>
               <ClassGroupsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/staff"
+          element={
+            <ProtectedRoute allowedRoles={['SCHOOL_ADMIN']}>
+              <StaffPage />
             </ProtectedRoute>
           }
         />
