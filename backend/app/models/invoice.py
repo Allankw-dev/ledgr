@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, String, Numeric, DateTime, ForeignKey, Index, func, Enum as SAEnum, Boolean, Integer
+from sqlalchemy import CheckConstraint, String, Numeric, DateTime, ForeignKey, Index, func, text, Enum as SAEnum, Boolean, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -30,14 +30,17 @@ class FeeStructure(Base):
 
 
 class Invoice(Base):
-    """One bill per student per term."""
+    """One bill per student per term. Voided ones don't count, so a voided bill can be replaced."""
 
     __tablename__ = "invoices"
-    # Declared here as well as in the migration that created it (d3a7e1c5f9b2, same name) so a
+    # Declared here as well as in the migration that created it (b5d8f2a6c3e9, same name) so a
     # database built straight from the models — like the test suite's — enforces it too. This is
     # the real guard against two requests both billing the same student for the same term.
     __table_args__ = (
-        Index("ux_invoices_student_term", "student_id", "term_id", unique=True),
+        Index(
+            "ux_invoices_student_term_live", "student_id", "term_id", unique=True,
+            postgresql_where=text("status <> 'CANCELLED'"),
+        ),
         CheckConstraint("total_amount >= 0", name="ck_invoices_total_amount_nonnegative"),
         # Money beyond what an invoice owes is held as a separate unallocated credit row (payment_service), so
         # amount_paid never goes past the total. The database refuses it too, whatever code path tries.

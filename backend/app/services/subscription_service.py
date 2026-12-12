@@ -144,6 +144,12 @@ def enforce_learner_limit(db: Session, school_id: str, adding: int = 1) -> None:
         raise HTTPException(402, LEARNER_LIMIT_MESSAGE.format(limit=limit, count=count))
 
 
+def lock_school(db: Session, school_id: str) -> None:
+    """Makes requests for one school take turns until each commits. For rules the database has no constraint for,
+    such as "no two students with the same admission number": check after this and nobody can slip in between."""
+    db.execute(select(School.id).where(School.id == school_id).with_for_update())
+
+
 _UNSET = object()
 
 

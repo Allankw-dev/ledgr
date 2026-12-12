@@ -13,7 +13,7 @@ const LEVEL: Record<TopRiskInvoice['risk_level'], string> = {
 
 export function BalancesTable({ rows }: { rows: TopRiskInvoice[] }) {
   return (
-    <DxCard className="overflow-hidden">
+    <DxCard className="@container overflow-hidden">
       <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-3">
         <h2 className="font-display text-lg text-ink-900">Highest-risk balances</h2>
         <Link to="/invoices" className="text-xs text-ink-600 hover:text-lime transition-colors">
@@ -24,16 +24,19 @@ export function BalancesTable({ rows }: { rows: TopRiskInvoice[] }) {
         <p className="px-5 sm:px-6 pb-6 text-sm text-ink-600">No high-risk unpaid invoices right now.</p>
       ) : (
         <>
-          <div className="hidden sm:grid grid-cols-[1fr_72px_130px] gap-3 px-6 py-2 border-y border-white/[0.06] text-xs text-ink-400">
+          <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_60px_100px] @md:grid-cols-[minmax(0,1fr)_72px_130px] gap-3 px-6 py-2 border-y border-white/[0.06] text-xs text-ink-400">
             <span>Student</span>
             <span className="text-center">Risk</span>
             <span className="text-right">Balance</span>
           </div>
           <ul className="divide-y divide-white/[0.05]">
             {rows.map((r) => (
-              <li key={r.invoice_id} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_72px_130px] items-center gap-3 px-5 sm:px-6 py-3">
+              <li key={r.invoice_id} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_60px_100px] sm:@md:grid-cols-[minmax(0,1fr)_72px_130px] items-center gap-3 px-5 sm:px-6 py-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <Avatar name={r.student_name} size={36} />
+                  {/* In a narrow card the name needs the room more than the picture does. */}
+                  <span className="shrink-0 sm:@max-md:hidden">
+                    <Avatar name={r.student_name} size={36} />
+                  </span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-ink-900 truncate">{r.student_name}</p>
                     <p className="text-xs text-ink-400 truncate">{r.class_name}</p>

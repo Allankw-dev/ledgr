@@ -13,7 +13,9 @@ export function PromoCard({ outstanding, overdueCount }: { outstanding: number; 
         <Zap className="w-3 h-3 text-lime" strokeWidth={2.5} />
         Collections
       </span>
-      <p className="figure text-4xl sm:text-[2.6rem] leading-none text-ink-900 mt-5">{formatKpi(outstanding)}</p>
+      <div className="@container mt-5">
+        <p className="figure text-[clamp(1.25rem,16cqw,2.6rem)] leading-none text-ink-900 whitespace-nowrap">{formatKpi(outstanding)}</p>
+      </div>
       <p className="text-xs text-ink-600 mt-2">still outstanding</p>
       <p className="text-sm text-ink-700 mt-4 max-w-[30ch]">
         {overdueCount > 0

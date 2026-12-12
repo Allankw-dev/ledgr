@@ -48,6 +48,8 @@ class InvoiceListItem(InvoiceResponse):
     student_name: str
     class_name: str
     has_active_payment_plan: bool = False
+    # A voided invoice nobody has replaced yet, for a student still at the school.
+    can_replace: bool = False
 
 
 class UpdateInvoiceRequest(BaseModel):

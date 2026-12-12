@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_school_scope, CurrentUser
-from app.services.invoice_service import shown_status
+from app.services.invoice_service import NOT_BILLED_STATUSES, shown_status
 from app.schemas.parent import ParentStudentView, ParentInvoiceView, ParentInvoiceItemView, ParentPaymentView
 from app.models.enums import GuardianLinkStatus
 from app.models.student import Student, StudentGuardian
@@ -153,7 +153,10 @@ def list_my_children(
                     )
                     for inv in student_invoices
                 ],
-                balance_due=sum((inv.total_amount - inv.amount_paid for inv in student_invoices), Decimal("0")),
+                balance_due=sum(
+                    (inv.total_amount - inv.amount_paid for inv in student_invoices if inv.status not in NOT_BILLED_STATUSES),
+                    Decimal("0"),
+                ),
                 credit_held=Decimal(credit_by_student.get(student.id, 0)),
             )
         )

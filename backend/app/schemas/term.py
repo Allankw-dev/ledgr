@@ -1,12 +1,13 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 
 class CreateTermRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=150)
-    start_date: datetime
-    end_date: datetime
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=150)]
+    start_date: AwareDatetime
+    end_date: AwareDatetime
 
 
 class TermResponse(BaseModel):
@@ -21,7 +22,7 @@ class TermResponse(BaseModel):
 
 
 class CreateClassRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=150)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 
 
 class ClassResponse(BaseModel):

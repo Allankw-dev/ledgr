@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Button } from './ui/Button';
 import { TextField } from './ui/TextField';
 import { createTerm } from '../api/school';
+import { getErrorMessage } from '../api/client';
 
 const schema = z
   .object({
@@ -34,8 +35,8 @@ export function AddTermForm({ onSuccess, onCancel }: { onSuccess: () => void; on
         end_date: new Date(values.end_date).toISOString(),
       });
       onSuccess();
-    } catch {
-      setError('root', { message: 'Could not create this term. Check the dates and try again.' });
+    } catch (err: unknown) {
+      setError('root', { message: getErrorMessage(err, 'Could not create this term. Check the dates and try again.') });
     }
   }
 

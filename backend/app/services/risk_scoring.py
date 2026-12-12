@@ -65,6 +65,7 @@ def compute_risk_score(db: Session, student_id: str, invoice_id: str) -> RiskAss
         select(Invoice).where(
             Invoice.student_id == student_id,
             Invoice.id != invoice_id,
+            Invoice.status != InvoiceStatus.CANCELLED,
         )
     ).scalars().all()
 
@@ -95,7 +96,7 @@ def compute_risk_scores_batch(db: Session, invoices: list[Invoice]) -> dict[str,
     student_ids = list({inv.student_id for inv in invoices})
 
     all_past_invoices = db.execute(
-        select(Invoice).where(Invoice.student_id.in_(student_ids))
+        select(Invoice).where(Invoice.student_id.in_(student_ids), Invoice.status != InvoiceStatus.CANCELLED)
     ).scalars().all()
     past_by_student: dict[str, list[Invoice]] = {}
     for inv in all_past_invoices:

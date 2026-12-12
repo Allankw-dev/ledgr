@@ -67,6 +67,7 @@ Ledgr has four kinds of users: **school admins**, **bursars**, **teachers** and 
 - **Messaging:** parent-to-school messages and bulk announcements.
 - **"Ask Ledgr" assistant:** the bursar asks questions in plain language ("which Grade 4 students are overdue?"). It is read-only and answers only from live queries run that turn.
 - **Analytics:** dashboard KPIs, collection charts and a forecast, default-risk scoring, and statistical payment-anomaly detection (Isolation Forest).
+- **Staff accounts:** a school admin adds bursars and other admins, who set their own password from an emailed link, and can switch any staff account off. That signs the person out everywhere at once; their history stays.
 - **Audit log** of every meaningful action, with an append-only option enforced in the database.
 
 ### For parents

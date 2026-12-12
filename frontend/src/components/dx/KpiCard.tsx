@@ -21,9 +21,12 @@ export function KpiCard({ label, value, format, trend, direction = 'neutral', cl
   return (
     <DxCard className={`p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[128px] sm:min-h-[136px] ${className}`}>
       <p className="text-sm text-ink-600">{label}</p>
-      <p className="figure text-[1.1rem] sm:text-[1.4rem] leading-tight text-ink-900 whitespace-nowrap">
-        {value === undefined ? '—' : <AnimatedAmount value={value} format={format} />}
-      </p>
+      {/* Sized from the card's own width: the longest amount ("Ksh 999.9K") is 10 characters of 0.6em each. */}
+      <div className="@container">
+        <p className="figure text-[clamp(0.8rem,16cqw,1.4rem)] leading-tight text-ink-900 whitespace-nowrap">
+          {value === undefined ? '—' : <AnimatedAmount value={value} format={format} />}
+        </p>
+      </div>
       {trend ? (
         <p className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs">
           <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${tone}`} strokeWidth={2.25} />

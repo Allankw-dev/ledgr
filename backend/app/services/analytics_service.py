@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.enums import InvoiceStatus
 from app.models.invoice import Invoice
 from app.models.student import SchoolClass, Student, Term
-from app.services.invoice_service import overdue_clause
+from app.services.invoice_service import NOT_BILLED_STATUSES, overdue_clause
 from app.services.risk_scoring import compute_risk_scores_batch
 
 # Risk scoring does real per-invoice computation (queries the student's
@@ -57,7 +57,9 @@ def get_summary_stats(db: Session, school_id: str) -> SummaryStats:
     total_collected, total_outstanding, overdue_count = db.execute(
         select(
             func.coalesce(func.sum(Invoice.amount_paid), 0),
-            func.coalesce(func.sum(Invoice.total_amount - Invoice.amount_paid), 0),
+            func.coalesce(
+                func.sum(Invoice.total_amount - Invoice.amount_paid).filter(Invoice.status.notin_(NOT_BILLED_STATUSES)), 0
+            ),
             func.count().filter(overdue_clause()),
         ).where(Invoice.school_id == school_id)
     ).one()
@@ -79,7 +81,7 @@ def get_collection_by_term(db: Session, school_id: str) -> list[TermCollection]:
         select(
             Term.id,
             Term.name,
-            func.coalesce(func.sum(Invoice.total_amount), 0),
+            func.coalesce(func.sum(Invoice.total_amount).filter(Invoice.status.notin_(NOT_BILLED_STATUSES)), 0),
             func.coalesce(func.sum(Invoice.amount_paid), 0),
             Term.start_date,
             Term.end_date,
@@ -182,7 +184,7 @@ def search_students(db: Session, school_id: str, query: str, limit: int = 10) ->
             select(
                 func.coalesce(func.sum(Invoice.total_amount), 0),
                 func.coalesce(func.sum(Invoice.amount_paid), 0),
-            ).where(Invoice.student_id == student.id)
+            ).where(Invoice.student_id == student.id, Invoice.status.notin_(NOT_BILLED_STATUSES))
         ).one()
         billed, paid = totals
         results.append(
