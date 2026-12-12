@@ -13,7 +13,7 @@ PyJWT==2.15.1
 # Imported directly by app/core/message_crypto.py (AES-256-GCM + HKDF), so declared, not left to chance.
 cryptography==50.0.2
 python-multipart==0.0.32
-python-dotenv==1.2.3
+python-dotenv==1.2.4
 slowapi==0.1.9
 pyotp==2.9.0
 webauthn==3.0.0
