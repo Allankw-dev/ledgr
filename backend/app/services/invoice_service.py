@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, and_, func, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -205,6 +205,26 @@ def overdue_clause() -> ColumnElement[bool]:
         Invoice.status.in_(OPEN_INVOICE_STATUSES),
         Invoice.total_amount > Invoice.amount_paid,
         Invoice.due_date <= datetime.now(timezone.utc) - timedelta(days=1),
+    )
+
+
+def shown_status(invoice: Invoice) -> InvoiceStatus:
+    """The status to show people. Use this, not invoice.status, in anything sent to a screen or a document: the
+    stored one misses invoices that have gone overdue since, and keeps OVERDUE after a due date is moved later."""
+    if is_overdue(invoice):
+        return InvoiceStatus.OVERDUE
+    if invoice.status != InvoiceStatus.OVERDUE:
+        return invoice.status
+    return InvoiceStatus.PARTIALLY_PAID if invoice.amount_paid > 0 else InvoiceStatus.ISSUED
+
+
+def shown_status_expr() -> ColumnElement[InvoiceStatus]:
+    """shown_status, in SQL."""
+    return case(
+        (overdue_clause(), InvoiceStatus.OVERDUE),
+        (Invoice.status != InvoiceStatus.OVERDUE, Invoice.status),
+        (Invoice.amount_paid > 0, InvoiceStatus.PARTIALLY_PAID),
+        else_=InvoiceStatus.ISSUED,
     )
 
 

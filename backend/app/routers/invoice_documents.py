@@ -20,6 +20,7 @@ from app.models.school import School
 from app.models.enums import GuardianLinkStatus
 from app.services import document_style as ds
 from app.services.invoice_pdf_service import generate_invoice_pdf
+from app.services.invoice_service import shown_status
 from app.services.payment_plan_service import create_payment_plan, cancel_payment_plan, get_active_plan, get_installment_progress
 from app.schemas.payment_plan import TrackedPaymentPlan, TrackedInstallment
 
@@ -85,7 +86,7 @@ def download_invoice_pdf(
         term_name=term.name,
         currency=school.currency,
         due_date=invoice.due_date,
-        status=invoice.status.value,
+        status=shown_status(invoice).value,
         total_amount=invoice.total_amount,
         amount_paid=invoice.amount_paid,
         items=[

@@ -16,6 +16,7 @@ from app.models.enums import InvoiceStatus
 from app.services import document_style as ds
 from app.services.aging_service import BUCKETS as BUCKET_LABELS, ROW_LIMIT, aging_csv, aging_xlsx, get_aging_report
 from app.schemas.analytics import DashboardAnalyticsResponse, TermCollectionPoint, TopRiskInvoice
+from app.services.invoice_service import shown_status
 from app.services.export_service import BursarReportRow, generate_bursar_report_csv, generate_bursar_report_xlsx
 from app.services.analytics_service import get_summary_stats, get_collection_by_term, get_top_risk_invoices
 
@@ -65,7 +66,7 @@ def export_bursar_report(
             class_name=school_class.name if school_class else "—",
             total_amount=invoice.total_amount,
             amount_paid=invoice.amount_paid,
-            status=invoice.status.value,
+            status=shown_status(invoice).value,
             due_date=invoice.due_date,
         )
         for invoice, student, school_class in results

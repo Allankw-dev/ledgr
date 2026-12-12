@@ -14,7 +14,7 @@ from app.models.enums import GuardianLinkStatus
 from app.models.invoice import Invoice, InvoiceItem, FeeStructure
 from app.models.payment import Payment
 from app.models.student import SchoolClass, Student, StudentGuardian, Term
-from app.services.invoice_service import is_overdue
+from app.services.invoice_service import is_overdue, shown_status
 from app.services.payment_plan_service import recommend_payment_plan
 
 
@@ -117,7 +117,7 @@ def get_invoice_details(db: Session, guardian_user_id: str, student_name: str | 
             "total_amount": str(invoice.total_amount),
             "amount_paid": str(invoice.amount_paid),
             "balance": str(invoice.total_amount - invoice.amount_paid),
-            "status": invoice.status.value,
+            "status": shown_status(invoice).value,
         }
         for invoice, student in rows
     ]
@@ -150,7 +150,7 @@ def get_invoice_breakdown(db: Session, guardian_user_id: str, student_name: str 
             {
                 "student_name": student.full_name,
                 "due_date": invoice.due_date.date().isoformat(),
-                "status": invoice.status.value,
+                "status": shown_status(invoice).value,
                 "balance": str(invoice.total_amount - invoice.amount_paid),
                 "items": [
                     {"name": fee_structure.name, "category": fee_structure.category.value, "amount": str(item.amount)}
