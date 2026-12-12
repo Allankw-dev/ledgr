@@ -1,19 +1,28 @@
-import { fireEvent, render, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudentsPage } from '../pages/StudentsPage';
 
 vi.mock('../components/AppShell', () => ({ AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('../components/StudentDetailsPanel', () => ({ StudentDetailsPanel: () => <div>Details panel</div> }));
+const school = vi.hoisted(() => {
+  const student = (id: string, class_id: string, admission_number: string, full_name: string) => ({
+    id, school_id: 'x', class_id, admission_number, full_name, is_active: true, created_at: '',
+  });
+  const small = [student('s1', 'g2', '2906', 'Britney Achieng')];
+  const large = Array.from({ length: 150 }, (_, i) => student(`b${i}`, i % 2 ? 'g2' : 'g3', String(i), `Kid ${i}`));
+  return { small, large, students: small };
+});
+beforeEach(() => {
+  school.students = school.small;
+});
 vi.mock('../hooks/useSchoolSetup', () => ({
-  useClasses: () => ({ classes: [{ id: 'g2', name: 'Grade 2' }], loading: false, refetch: () => {} }),
+  useClasses: () => ({ classes: [{ id: 'g2', name: 'Grade 2' }, { id: 'g3', name: 'Grade 3' }], loading: false, refetch: () => {} }),
 }));
 vi.mock('../hooks/useStudents', () => ({
   useStudents: () => ({
-    students: [
-      { id: 's1', school_id: 'x', class_id: 'g2', admission_number: '2906', full_name: 'Britney Achieng', is_active: true, created_at: '' },
-    ],
+    students: school.students,
     loading: false,
     error: null,
     refetch: () => {},
@@ -53,5 +62,25 @@ describe('StudentsPage layout', () => {
   it('has no ruled-paper background, whose fixed 36 px lines ran through rows of other heights', () => {
     renderPage();
     expect(document.querySelector('.ledger-lines')).toBeNull();
+  });
+
+  it('starts with the grades folded in a large school, and opens the one that is tapped', () => {
+    school.students = school.large;
+    renderPage();
+    expect(document.querySelectorAll('tr[data-student-row]')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /Grade 3.*75 students/ }));
+    expect(document.querySelectorAll('tr[data-student-row]')).toHaveLength(75);
+  });
+
+  it('draws only the first matches of a broad search, and says so', () => {
+    school.students = school.large;
+    renderPage();
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    fireEvent.change(search, { target: { value: 'kid' } });
+    expect(document.querySelectorAll('tr[data-student-row]')).toHaveLength(30);
+    expect(screen.getByText(/first 30 of 150 matches/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'kid 149' } });
+    expect(document.querySelectorAll('tr[data-student-row]')).toHaveLength(1);
+    expect(screen.queryByText(/first 30/)).toBeNull();
   });
 });
