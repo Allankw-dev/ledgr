@@ -97,6 +97,33 @@ def test_starting_a_trial_and_clearing_the_learner_limit(db, world):
 
 
 @needs_db
+@pytest.mark.parametrize(
+    ("trial_ends", "paid_until", "expected"),
+    [
+        (days(10), None, "TRIAL"),  # never paid: goes back to the trial it was on
+        (-days(20), None, "TRIAL"),  # its trial ran out while it was switched off: expired, not free for good
+        (None, days(60), "ACTIVE"),
+        (-days(90), days(60), "ACTIVE"),  # had a trial once, has paid since
+        (days(5), days(60), "ACTIVE"),  # paid before the trial was over
+        (None, None, "ACTIVE"),  # no end date was set on purpose: the first school on an install
+    ],
+)
+def test_reactivating_puts_a_school_back_where_it_was(db, world, trial_ends, paid_until, expected):
+    school = db.get(School, world.school.id)
+    school.trial_ends_at = NOW + trial_ends if trial_ends else None
+    school.paid_until = NOW + paid_until if paid_until else None
+    school.subscription_status = expected
+    db.commit()
+    before = compute_state(school.subscription_status, school.trial_ends_at, school.paid_until, now=NOW)
+
+    apply_update(db, school, operator_id=None, status="SUSPENDED", now=NOW)
+    apply_update(db, school, operator_id=None, status="ACTIVE", now=NOW)
+
+    assert school.subscription_status == expected
+    assert compute_state(school.subscription_status, school.trial_ends_at, school.paid_until, now=NOW) == before
+
+
+@needs_db
 def test_every_change_is_written_to_the_audit_log(db, world):
     school = db.get(School, world.school.id)
     apply_update(db, school, operator_id=None, status="SUSPENDED")

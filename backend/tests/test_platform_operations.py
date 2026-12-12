@@ -96,6 +96,15 @@ def test_the_same_reference_cannot_be_booked_twice_and_does_not_extend_twice(db,
     assert db.execute(select(SubscriptionPayment)).scalars().all().__len__() == 1
 
 
+def test_an_mpesa_code_typed_in_small_letters_is_the_same_code(db, world, http, operator):
+    assert pay(http, operator, world.school, reference="sjk4x2l9qp").json()["reference"] == "SJK4X2L9QP"
+    first = paid_until(db, world.school)
+    assert pay(http, operator, world.school, reference="SJK4X2L9QP ").status_code == 409
+    assert paid_until(db, world.school) == first
+    # Bank references are kept as typed: capitals can matter there.
+    assert pay(http, operator, world.school, method="BANK_TRANSFER", reference="ft-26a").json()["reference"] == "ft-26a"
+
+
 def test_a_mobile_money_or_bank_payment_needs_a_reference(db, world, http, operator):
     assert pay(http, operator, world.school, reference=None).status_code == 422
     assert pay(http, operator, world.school, method="BANK_TRANSFER", reference="  ").status_code == 422

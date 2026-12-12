@@ -165,7 +165,63 @@ describe('PlatformPage', () => {
     fireEvent.change(screen.getByLabelText(/Learner limit/), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText(/Paid until/), { target: { value: '2027-03-31' } });
     fireEvent.click(screen.getByText('Save'));
-    await waitFor(() => expect(updateSchoolSubscription).toHaveBeenCalledWith('sc1', { paid_until: '2027-03-31T23:59:59Z', learner_limit: null }));
+    await waitFor(() => expect(updateSchoolSubscription).toHaveBeenCalledWith('sc1', { paid_until: '2027-03-31T23:59:59+03:00', learner_limit: null }));
+  });
+
+  it('changing only the learner limit leaves the paid-until date alone, even after an extension', async () => {
+    vi.mocked(listPlatformSchools).mockResolvedValue([school()]);
+    vi.mocked(updateSchoolSubscription).mockResolvedValue(school({ paid_until: '2027-11-20T00:00:00Z', days_left: 405 }));
+    render(<MemoryRouter><PlatformPage /></MemoryRouter>);
+    await waitFor(() => screen.getByText('Greenfield Academy'));
+    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+12 months'));
+    await waitFor(() => expect(document.body.textContent).toMatch(/20 Nov 2027/));
+
+    fireEvent.click(screen.getByText('Edit'));
+    expect((screen.getByLabelText(/Paid until/) as HTMLInputElement).value).toBe('2027-11-20'); // not the date from page load
+    fireEvent.change(screen.getByLabelText(/Learner limit/), { target: { value: '600' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(updateSchoolSubscription).toHaveBeenLastCalledWith('sc1', { learner_limit: 600 }));
+  });
+
+  it('saving an unchanged form sends nothing', async () => {
+    vi.mocked(listPlatformSchools).mockResolvedValue([school()]);
+    render(<MemoryRouter><PlatformPage /></MemoryRouter>);
+    await waitFor(() => screen.getByText('Greenfield Academy'));
+    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    expect(updateSchoolSubscription).not.toHaveBeenCalled();
+  });
+
+  it("edits the trial's end date for a school on trial, and shows the same day it saves", async () => {
+    const trial = (ends: string) => school({ status: 'TRIAL', subscription_status: 'TRIAL', paid_until: null, trial_ends_at: ends });
+    vi.mocked(listPlatformSchools).mockResolvedValue([trial('2026-12-20T09:00:00Z')]);
+    vi.mocked(updateSchoolSubscription).mockResolvedValue(trial('2027-01-31T20:59:59Z')); // 31 Jan 23:59:59 in Nairobi
+    render(<MemoryRouter><PlatformPage /></MemoryRouter>);
+    await waitFor(() => screen.getByText('Greenfield Academy'));
+    fireEvent.click(screen.getByText('Edit'));
+    expect(screen.queryByLabelText(/Paid until/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Trial ends/), { target: { value: '2027-01-31' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(updateSchoolSubscription).toHaveBeenCalledWith('sc1', { trial_ends_at: '2027-01-31T23:59:59+03:00' }));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Trial ends 31 Jan 2027/));
+  });
+
+  it('starting a trial asks first and says what the school would lose', async () => {
+    vi.mocked(listPlatformSchools).mockResolvedValue([school()]);
+    vi.mocked(updateSchoolSubscription).mockResolvedValue(school({ status: 'TRIAL', subscription_status: 'TRIAL' }));
+    render(<MemoryRouter><PlatformPage /></MemoryRouter>);
+    await waitFor(() => screen.getByText('Greenfield Academy'));
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    fireEvent.click(screen.getByText('30-day trial'));
+    expect(confirm.mock.calls[0][0]).toMatch(/Move Greenfield Academy to a trial.*paid until 20 Nov 2026/);
+    expect(updateSchoolSubscription).not.toHaveBeenCalled();
+
+    confirm.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText('30-day trial'));
+    await waitFor(() => expect(updateSchoolSubscription).toHaveBeenCalledWith('sc1', { trial_days: 30 }));
   });
 
   const fillAddSchool = () => {

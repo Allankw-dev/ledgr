@@ -12,7 +12,10 @@ still pay.
 | **Search and filters** | Find a school by name or admin email. Filters: *Needs renewing*, *Suspended*, *Payment problems*. The list shows 20 at a time. |
 | **Record payment** (on a school's card) | What the school paid *you*, and how many months it covers. This is the normal way to renew. |
 | **M-Pesa setup** (on a school's card) | That school's own paybill: details, test, register addresses, mode, rotate address. |
-| **Edit** | Paid-until date, learner limit, and free extensions (goodwill, no payment). |
+| **Edit** | End date (*Paid until*, or *Trial ends* for a school on trial), learner limit, and free extensions (goodwill, no payment). Only what you change is saved. Dates run to the end of that day, Kenyan time. |
+| **30-day trial** | Starts or restarts a trial. It asks first, because it replaces a paid school's end date. |
+| **Suspend / Reactivate** | Switches a school's staff to read-only, and back. A school that was on trial goes back to the same trial and end date; if that date has passed, record a payment or start a new trial. |
+| **Security** (top right) | Your own two-factor sign-in and fingerprint sign-in. |
 
 ## Adding a school
 

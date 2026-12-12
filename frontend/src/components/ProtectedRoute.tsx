@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { IdleTimeoutGuard } from './IdleTimeoutGuard';
+import { homePathFor } from '../lib/homePath';
 import type { UserRole } from '../types';
 
 interface ProtectedRouteProps {
@@ -14,12 +15,6 @@ interface ProtectedRouteProps {
 // boundary. The real enforcement lives server-side: every backend endpoint
 // checks the role and, for parents, filters by the student_guardians link
 // table regardless of what the frontend does or doesn't render.
-function fallbackPathFor(role: UserRole): string {
-  if (role === 'PARENT') return '/parent/dashboard';
-  if (role === 'TEACHER') return '/class-groups';
-  return '/dashboard';
-}
-
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const { token, user, status } = useAuthStore();
   // On page load the access token is fetched from the sign-in cookie (api/session.ts). Wait for that rather than
@@ -34,7 +29,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   if (!token) return <Navigate to="/login" replace />;
 
   if (allowedRoles && user && !allowedRoles.includes(user.role)) {
-    return <Navigate to={fallbackPathFor(user.role)} replace />;
+    return <Navigate to={homePathFor(user.role)} replace />;
   }
 
   return <IdleTimeoutGuard>{children}</IdleTimeoutGuard>;

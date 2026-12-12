@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, LayoutGrid, Users, FileText, ShieldCheck, UserCheck, LogOut, Sparkles, Megaphone, ScrollText, MessageCircle, GraduationCap, Users2, Menu, X, MessagesSquare, Flag, Pencil, PanelLeftClose, PanelLeftOpen, Search, RefreshCw, Hourglass, type LucideIcon } from 'lucide-react';
+import { BookOpen, LayoutGrid, Users, FileText, ShieldCheck, UserCheck, LogOut, Sparkles, Megaphone, ScrollText, MessageCircle, GraduationCap, Users2, Menu, X, MessagesSquare, Flag, Pencil, PanelLeftClose, PanelLeftOpen, Search, RefreshCw, Hourglass, School, type LucideIcon } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { AssistantFab } from './AssistantFab';
 import { BackButton } from './BackButton';
@@ -70,6 +70,18 @@ const teacherNavGroups: { label: string; items: NavEntry[] }[] = [
   },
 ];
 
+// The platform operator has no school. Their own screen (/platform) has its own header; this menu is for the account
+// pages they share with staff, and for getting back.
+const operatorNavGroups: { label: string; items: NavEntry[] }[] = [
+  {
+    label: 'Platform',
+    items: [
+      { to: '/platform', label: 'Schools and billing', icon: School },
+      { to: '/security', label: 'Security', icon: ShieldCheck },
+    ],
+  },
+];
+
 function CountBadge({ count, tone = 'green', title, onLime }: { count: number; tone?: 'green' | 'amber'; title?: string; onLime?: boolean }) {
   return (
     <span
@@ -101,21 +113,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
   const { user, logout } = useAuthStore();
   const isTeacher = user?.role === 'TEACHER';
+  const isOperator = user?.role === 'SUPER_ADMIN';
+  const runsASchool = !isTeacher && !isOperator; // has students to search and fees to ask the assistant about
   // Chat reports are for the school admin only (the bursar doesn't see them).
-  const navGroups = (isTeacher ? teacherNavGroups : staffNavGroups).map((g) => ({
+  const navGroups = (isTeacher ? teacherNavGroups : isOperator ? operatorNavGroups : staffNavGroups).map((g) => ({
     ...g,
     items: g.items.filter((i) => i.to !== '/chat-reports' || user?.role === 'SCHOOL_ADMIN'),
   })).filter((g) => g.items.length > 0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [collapsed, toggleCollapsed] = useSidebarCollapsed('ledgr.sidebar.staff');
-  const subscription = useSubscription(true);
+  const subscription = useSubscription(!isOperator);
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Ctrl/Cmd+K jumps to the student search (staff only; teachers have no student list).
+  // Ctrl/Cmd+K jumps to the student search (school admins and bursars; nobody else has a student list).
   useEffect(() => {
-    if (isTeacher) return;
+    if (!runsASchool) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -125,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isTeacher]);
+  }, [runsASchool]);
 
   function submitSearch(e: FormEvent, onClose?: () => void) {
     e.preventDefault();
@@ -185,7 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </div>
 
-      {!isTeacher &&
+      {runsASchool &&
         (c ? (
           <button
             onClick={() => navigate('/students')}
@@ -301,6 +315,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         { label: 'Chats', to: '/chats', icon: MessagesSquare, badge: notif.unreadDirect },
         menuItem,
       ]
+    : isOperator
+    ? [
+        { label: 'Schools', to: '/platform', icon: School },
+        { label: 'Security', to: '/security', icon: ShieldCheck },
+        menuItem,
+      ]
     : [
         { label: 'Overview', to: '/dashboard', icon: LayoutGrid },
         { label: 'Students', to: '/students', icon: Users },
@@ -377,7 +397,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </main>
 
       <BottomNav items={bottomItems} />
-      {!isTeacher && <AssistantFab to="/assistant" />}
+      {runsASchool && <AssistantFab to="/assistant" />}
 
       {editProfileOpen && (
         <Modal title="Edit your details" onClose={() => setEditProfileOpen(false)}>

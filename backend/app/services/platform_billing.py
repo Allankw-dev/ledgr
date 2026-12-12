@@ -46,6 +46,8 @@ def record_subscription_payment(
     note: str | None,
 ) -> SubscriptionPayment:
     reference = _clean(reference)
+    if reference and method == "MPESA":
+        reference = reference.upper()  # M-Pesa codes are capitals: "qaa1" and "QAA1" are one payment, not two
     row = SubscriptionPayment(
         school_id=school.id,
         amount=amount,

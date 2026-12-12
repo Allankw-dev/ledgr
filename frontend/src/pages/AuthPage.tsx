@@ -7,6 +7,7 @@ import { TextField } from '../components/ui/TextField';
 import { PasswordField } from '../components/ui/PasswordField';
 import { PasswordStrength } from '../components/ui/PasswordStrength';
 import { OtpInput } from '../components/ui/OtpInput';
+import { homePathFor } from '../lib/homePath';
 import axios from 'axios';
 import { login, verifyTwoFactorLogin, googleAuth, registerParent } from '../api/auth';
 import { getErrorMessage } from '../api/client';
@@ -204,7 +205,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
 
   function completeLogin(token: string, user: Parameters<typeof setSession>[1]) {
     setSession(token, user); // the refresh token is an HttpOnly cookie the server set; this code never sees it
-    navigate(user.role === 'PARENT' ? '/parent/dashboard' : user.role === 'TEACHER' ? '/class-groups' : user.role === 'SUPER_ADMIN' ? '/platform' : '/dashboard');
+    navigate(homePathFor(user.role));
   }
 
   async function handleFingerprintSignIn() {
