@@ -40,7 +40,7 @@
     "jsdom": "^31.0.1",
     "oxlint": "^1.95.0",
     "postcss": "^8.5.26",
-    "tailwindcss": "^4.3.3",
+    "tailwindcss": "^4.3.5",
     "typescript": "~6.0.2",
     "vite": "^8.2.0",
     "vitest": "^5.0.3"
